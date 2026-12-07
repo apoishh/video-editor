@@ -31,6 +31,13 @@ Until a tool exists, do that step by hand with ffmpeg/ffprobe and say so.
 - Light grade: a gentle S-curve, a slight warm or teal-orange tone, no crushed blacks.
 - Music fades out over the final 1–2 s, or ends on the song's own ending.
 
+## FilmCraft MCP (verified with v0.21.1)
+- Registered in `.mcp.json` as `filmcraft`, running `filmcraft-cli.exe mcp` in **headless** mode. There is no window: the project lives inside the MCP process until you save it. Always finish with `file.saveAs {path: projects/<name>/<name>.fcproj}`, and the user then opens that file in FilmCraft.
+- Main tools: `media_import {paths:[abs]}` → item ids; `command_run {id, params}`; `command_batch {steps}`; `sequence_inspect`; `render_preview {seconds}` (a PNG, to check a frame); `command_list` (748 commands — search it, don't dump it).
+- Recipe: `file.newSequence {name, width:1920, height:1080, fps:24}` → `timeline.place {item, track:"V1", seconds, sourceIn:{seconds}, duration:{seconds}}` for each cut → music `timeline.place {item, track:"A1", seconds:0}` → `file.saveAs`.
+- Time unit: 254016000000 ticks = 1 s. Prefer `{seconds}` objects over raw ticks.
+- `ui_*` tools only work against the live app, which isn't set up. Ignore them.
+
 ## Environment
 - ffmpeg/ffprobe on PATH (winget `Gyan.FFmpeg`). Python 3.10 venv in `.venv` (see `requirements.txt`).
 - FilmCraft is installed through the ArtCraft Launcher. Its MCP is enabled by the user in Launcher › Settings › AI agents. See `docs/setup.md`.

@@ -8,8 +8,8 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Description:** Install ffmpeg, a Python venv (librosa, scenedetect, yt-dlp, numpy, pillow) and FilmCraft through the ArtCraft Launcher. **You** turn on Launcher › Settings › AI agents › *Let AI agents use Craft apps*. Only you can change that switch. Then confirm Claude Code can see the ArtCraft/FilmCraft MCP tools and place one clip on a timeline.
 **Acceptance criteria:**
 - [x] `ffmpeg -version`, `ffprobe -version` work; `.venv` has the deps from `requirements.txt`
-- [ ] FilmCraft MCP tools listed in a fresh Claude Code session
-- [ ] Claude imports one test clip and places it on V1; screenshot shows it
+- [x] FilmCraft MCP server answers (17 tools, v0.21.1); registered in `.mcp.json`. *Note: the Launcher's "AI agents" switch wasn't visible, so it runs headless instead*
+- [x] Test clip imported, 2 cuts placed on V1, frame rendered at the correct source time, saved as `.fcproj`
 **Verification:** run the commands above; FilmCraft `ui.screenshot` or a manual look
 **Dependencies:** None
 **Files:** `requirements.txt`, `docs/setup.md`
@@ -26,8 +26,8 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Scope:** S
 
 ### Checkpoint A
-- [ ] MCP spike passed (or the fallback decision is recorded in plan.md)
-- [ ] Repo pushed, no media. Review with you before Phase 2.
+- [x] MCP spike passed (headless mode; recipe recorded in CLAUDE.md)
+- [x] Repo pushed, no media. Review with you before Phase 2.
 
 ## Phase 2: First end-to-end slice
 

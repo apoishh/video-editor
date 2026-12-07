@@ -13,13 +13,6 @@
    ```
 
 3. **FilmCraft + MCP**
-   - Install the [ArtCraft Launcher](https://getartcraft.com/), then install **FilmCraft** from it.
-   - In the Launcher, go to **Settings › AI agents** and turn on **Let AI agents use Craft apps**. The Launcher then writes an `ArtCraft` MCP entry into supported clients, including Claude Code.
-   - Restart Claude Code. The ArtCraft/FilmCraft tools should now be listed.
-   - Optional: in FilmCraft, **Settings › AI Integrations › When FilmCraft Is Closed** → *launch*.
-
-   Manual fallback, if the Launcher doesn't add the server:
-   ```powershell
-   claude mcp add filmcraft -- "$env:LOCALAPPDATA\Programs\ArtCraft\FilmCraft\filmcraft-cli.exe" mcp
-   ```
-   The path may differ. Find `filmcraft-cli.exe` under `%LOCALAPPDATA%\Programs`.
+   - Install the [ArtCraft Launcher](https://getartcraft.com/), then install **FilmCraft** from it. It installs to `C:\Program Files\FilmCraft\`.
+   - No Launcher setting is needed. This repo's `.mcp.json` runs `filmcraft-cli.exe mcp` (headless) directly. Claude Code asks you to approve the `filmcraft` server the first time you open a session in this folder.
+   - If FilmCraft is installed somewhere else, edit the path in `.mcp.json`.
