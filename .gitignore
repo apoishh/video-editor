@@ -1,0 +1,44 @@
+# Personal media and per-edit working files: never commit
+projects/
+inbox/
+renders/
+*.mp4
+*.mov
+*.m4v
+*.mts
+*.m2ts
+*.mkv
+*.avi
+*.webm
+*.insv
+*.lrv
+*.thm
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.aac
+*.ogg
+*.opus
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.dng
+*.fcproj
+*.fcpxml
+*.srt
+*.cube
+
+# Env / secrets
+.venv/
+.env
+*.env
+__pycache__/
+*.pyc
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.claude/settings.local.json

@@ -1,0 +1,5 @@
+librosa>=0.10
+scenedetect[opencv]>=0.6
+yt-dlp
+numpy
+pillow
