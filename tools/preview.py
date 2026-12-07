@@ -17,6 +17,8 @@ edit.json:
 }
 "dur" cuts are snapped to the nearest beat unless "snap": false is set on the clip.
 "speed" < 1 is slow motion; source used = timeline length * speed.
+FilmCraft-only (ignored by the preview): "label": "green" colors the clip; "alt": {"src", "in"} puts an
+alternative shot on V3 above it (same slot) so the user can delete/disable it to fall back to the original.
 """
 import json, shutil, subprocess, sys, tempfile
 from bisect import bisect_left
@@ -65,7 +67,8 @@ def resolve(edit, beats_doc=None):
         speed = c.get("speed", 1.0)
         out.append({"src": c["src"], "in": c.get("in", 0.0), "out": round(c.get("in", 0.0) + frames / fps * speed, 3),
                     "start": round(frame_pos / fps, 4), "frames": frames, "speed": speed,
-                    "transition": c.get("transition", "cut")})
+                    "transition": c.get("transition", "cut"),
+                    **{k: c[k] for k in ("label", "alt") if k in c}})  # FilmCraft-only extras
         frame_pos = end_frame
         t = end_frame / fps
     return {"fps": fps, "total_frames": frame_pos, "total": round(frame_pos / fps, 4), "clips": out}

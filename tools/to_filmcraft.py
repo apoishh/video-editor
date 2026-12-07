@@ -73,7 +73,7 @@ def main(name, frame_times=()):
 
     fc = FilmCraft()
     try:
-        srcs = list(dict.fromkeys(c["src"] for c in tl["clips"]))
+        srcs = list(dict.fromkeys([c["src"] for c in tl["clips"]] + [c["alt"]["src"] for c in tl["clips"] if "alt" in c]))
         paths = srcs + ([music["path"]] if music else [])
         imp = json.loads(fc.tool("media_import", {"paths": [str(Path(p)) for p in paths]})[0]["text"])
         if imp["errors"] or len(imp["items"]) != len(paths):
@@ -82,7 +82,7 @@ def main(name, frame_times=()):
 
         fc.run("file.newSequence", {"name": name, "width": edit.get("width", 1920),
                                     "height": edit.get("height", 1080), "fps": fps})
-        clips, frame = [], 0
+        clips, alts, frame = [], [], 0
         for c in tl["clips"]:
             if c["speed"] != 1:
                 print(f"  note: speed {c['speed']} not applied in FilmCraft yet ({Path(c['src']).name})")
@@ -90,12 +90,20 @@ def main(name, frame_times=()):
                                           "sourceIn": int(round(c["in"] * TPS)), "duration": int(c["frames"] * tpf),
                                           "audio": False})
             clips.append(r["clips"][0])
+            if c.get("label"):
+                fc.run(f"edit.label.{c['label']}", {"clips": [r["clips"][0]]})
+            if "alt" in c:  # alternative on V3, same slot; the user deletes/disables it to fall back
+                a = fc.run("timeline.place", {"item": item[c["alt"]["src"]], "track": "V3", "time": int(frame * tpf),
+                                              "sourceIn": int(round(c["alt"].get("in", 0) * TPS)),
+                                              "duration": int(c["frames"] * tpf), "audio": False})
+                alts.append(a["clips"][0])
+                fc.run(f"edit.label.{c.get('label') or 'yellow'}", {"clips": [a["clips"][0]]})
             if c["transition"] == "dip":
                 fc.run("sequence.applyVideoTransition", {"clip": r["clips"][0], "effect": "dip_to_black",
                                                          "frames": 8, "edge": "in", "align": "start"})
             frame += c["frames"]
         assert frame == tl["total_frames"], (frame, tl["total_frames"])
-        fc.run("clip.fillFrame", {"clips": clips})  # 4K in a 1080p sequence lands at 100% (2x zoom); match preview's cover-crop
+        fc.run("clip.fillFrame", {"clips": clips + alts})  # 4K in a 1080p sequence lands at 100% (2x zoom); match preview's cover-crop
 
         fade = int(edit.get("fade_out", 1.0) * fps)
         fc.run("sequence.applyVideoTransition", {"clip": clips[0], "effect": "dip_to_black", "frames": 8,
@@ -118,10 +126,11 @@ def main(name, frame_times=()):
             adj = fc.run("file.newAdjustmentLayer", {"seconds": frame / fps})
             adj_item = adj["item"] if isinstance(adj, dict) else adj
             r = fc.run("timeline.place", {"item": adj_item, "track": "V2", "time": 0, "duration": int(frame * tpf)})
-            layer = r["clips"][0]
-            fc.run("lumetri.applyPreset", {"name": preset, "clips": [layer]})
-            for k, v in extra.items():
-                fc.run("effects.setParam", {"clip": layer, "effect": "lumetri", "param": k, "value": v})
+            # V3 alternatives sit above the adjustment layer, so they get their own copy of the grade
+            for target in [r["clips"][0]] + alts:
+                fc.run("lumetri.applyPreset", {"name": preset, "clips": [target]})
+                for k, v in extra.items():
+                    fc.run("effects.setParam", {"clip": target, "effect": "lumetri", "param": k, "value": v})
         elif look:
             print(f"  note: look '{look}' has no FilmCraft preset mapping; grade it in FilmCraft")
 
