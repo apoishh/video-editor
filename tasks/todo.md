@@ -34,7 +34,7 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 ### Task 3: Footage analysis
 **Description:** `tools/analyze_footage.py <folder> <project>`: ffprobe each clip (duration, fps, resolution, rotation, HDR flag), split it into shots with PySceneDetect, score each shot (motion, brightness, sharpness), and save one contact-sheet image per clip so Claude can see the footage. Output goes to `projects/<name>/analysis.json` + `sheets/`.
 **Acceptance criteria:**
-- [ ] Runs on a real folder of 10+ clips without errors; skips non-video files *(verified on generated clips + junk file; real folder at Checkpoint B)*
+- [x] Runs on a real folder of 10+ clips without errors; skips non-video files (Krabi: 108 4K clips, 23 min)
 - [x] Every shot has in/out seconds and scores; every clip has a time-labelled contact sheet
 **Verification:** a small assert-based self-check on a generated test clip (`ffmpeg -f lavfi testsrc`); manual look at the sheets
 **Dependencies:** 1
@@ -62,7 +62,7 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Scope:** M
 
 ### Checkpoint B
-- [x] Your real folder + song → 44.6 s beat-synced preview (Krabi 2026, DtMF chorus, golden grade). *Your feedback still to note.*
+- [x] Your real folder + song → 44.6 s beat-synced preview (Krabi 2026, DtMF chorus, golden grade). Feedback: steady scenery over selfies, trip order, scenic ending (in CLAUDE.md).
 
 ## Phase 3: FilmCraft timeline
 
@@ -70,7 +70,7 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Description:** Claude-driven step (documented in CLAUDE.md, with a helper only if the command calls repeat): create a 16:9 sequence, import the media, place clips per edit.json, add music on A1 and save as `.fcproj`. Fallback: `tools/to_fcpxml.py` writes FCPXML 1.10 for FilmCraft to import.
 **Acceptance criteria:**
 - [x] The project reopens with all 35 cuts matching timeline.json exactly (frame, length, source in); FilmCraft frames match the preview and the raw source
-- [ ] You can trim, reorder and export it yourself *(waiting on you: open krabi-2026.fcproj)*
+- [x] You open, label and save it in FilmCraft (4 review rounds). *Export by you still untested*
 **Verification:** FilmCraft screenshot plus your manual tweak test
 **Dependencies:** 5, Checkpoint A
 **Files:** `CLAUDE.md`, maybe `tools/to_fcpxml.py`
@@ -79,22 +79,23 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 ### Task 7: Cinematic finishing pass
 **Description:** Add a look preset (Lumetri curve/LUT), speed ramps on high-motion shots, a few transitions (dip, whip, crossfade), an optional title card or letterbox, and audio fades — applied in FilmCraft and mirrored in the preview where feasible.
 **Acceptance criteria:**
-- [ ] edit.json can say `look`, `speed`, `transition`, `title`; each shows up in FilmCraft
+- [x] `look` (golden → Golden Dusk + vignette), `transition` (dip), fades, labels, V3 `alt` show up in FilmCraft
+- [ ] `speed` in FilmCraft (only matters for 50/100 fps footage) and `title` cards: not built
 **Verification:** before/after screenshots; you approve the look
 **Dependencies:** 6
 **Files:** `CLAUDE.md`, `tools/preview.py`
 **Scope:** M
 
 ### Checkpoint C
-- [ ] Full edit in FilmCraft; you're happy tweaking it there.
+- [x] Full edit in FilmCraft; review rounds work by labels (`tools/review.py`, `to_filmcraft.py --reopen`).
 
 ## Phase 4: Style from inspiration
 
 ### Task 8: Reference video analysis
 **Description:** `tools/analyze_reference.py <url|file> <project>`: download with yt-dlp (gitignored), detect cuts, measure average shot length, the pacing curve and cuts on beats, and save a contact sheet. Claude writes `style.md` (pacing, shot types, transitions, color, text style) and follows it when writing edit.json.
 **Acceptance criteria:**
-- [ ] Gives shot length stats and cuts-per-beat for a YouTube/TikTok link
-- [ ] An edit made "in the style of" the reference has similar pacing (±20% average shot length)
+- [x] Gives shot length stats and cuts-per-beat for a YouTube link (tested on a real link + self-check on known cuts)
+- [ ] An edit made "in the style of" the reference has similar pacing (±20% average shot length) *(needs your first reference link)*
 **Verification:** compare stats of the reference and the output
 **Dependencies:** 5
 **Files:** `tools/analyze_reference.py`, `CLAUDE.md`
@@ -103,7 +104,7 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 ### Task 9: Song links and vlog mode
 **Description:** Song from a link (yt-dlp audio → `beats.json`). Vlog mode: detect clips with speech (audio energy / a simple voice check), keep their natural audio ducked under the music, and allow longer shots.
 **Acceptance criteria:**
-- [ ] A link-based song works end to end
+- [x] A link-based song works end to end (`analyze_music.py <link> <name>`)
 - [ ] Speech clips keep their audio, with the music ducked
 **Verification:** a test session using `docs/session-prompts.md`
 **Dependencies:** 4, 5

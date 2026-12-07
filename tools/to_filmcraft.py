@@ -1,6 +1,7 @@
 """Build an editable FilmCraft project from timeline.json (made by preview.py) over FilmCraft's MCP server.
 
-usage: to_filmcraft.py <project_name> [--frames t1,t2,...]
+usage: to_filmcraft.py <project_name> [--frames t1,t2,...] [--reopen]
+--reopen closes the FilmCraft window first (refuses if it has unsaved changes) and reopens it on the new build.
 reads  projects/<name>/edit.json + timeline.json
 writes projects/<name>/<name>.fcproj   (open it in FilmCraft to tweak and export)
        projects/<name>/fc_frame_<t>.png for each --frames time (FilmCraft's own render, to compare with the preview)
@@ -20,8 +21,8 @@ LOOKS = {"golden": ("Golden Dusk", {"vignette_on": True, "vignette_amount": -1.0
 class FilmCraft:
     """Minimal MCP stdio client for filmcraft-cli (one headless session)."""
 
-    def __init__(self):
-        self.p = subprocess.Popen([FILMCRAFT_CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    def __init__(self, *cli_args):
+        self.p = subprocess.Popen([FILMCRAFT_CLI, "mcp", *cli_args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True, encoding="utf8")
         self.n = 0
         self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -61,6 +62,27 @@ class FilmCraft:
     def close(self):
         self.p.stdin.close()
         self.p.wait(30)
+
+
+def inspect_project(fcproj):
+    """The saved project's active sequence as JSON (tracks, clips, labels, effects)."""
+    fc = FilmCraft("--project", str(fcproj))
+    try:
+        return json.loads(fc.tool("sequence_inspect")[0]["text"])
+    finally:
+        fc.close()
+
+
+def close_app():
+    """Close the FilmCraft window like the user would. Returns False if it stays open (unsaved changes)."""
+    ps = ("$p = Get-Process filmcraft -ErrorAction SilentlyContinue; if (-not $p) { 'none' } "
+          "else { [void]$p.CloseMainWindow(); if ($p.WaitForExit(8000)) { 'closed' } else { 'open' } }")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.strip()
+    return out != "open"
+
+
+def open_app(fcproj):
+    subprocess.Popen([str(Path(FILMCRAFT_CLI).with_name("filmcraft.exe")), str(fcproj)])
 
 
 def main(name, frame_times=()):
@@ -141,6 +163,8 @@ def main(name, frame_times=()):
 
         dest = proj / f"{name}.fcproj"
         fc.run("file.saveAs", {"path": str(dest)})
+        # snapshot of what we built, so review.py can tell the user's edits apart from ours
+        (proj / "built_seq.json").write_text(fc.tool("sequence_inspect")[0]["text"])
         print(f"{len(clips)} clips, {frame} frames -> {dest}")
         return dest
     finally:
@@ -153,4 +177,9 @@ if __name__ == "__main__":
     times = []
     if "--frames" in sys.argv:
         times = [float(x) for x in sys.argv[sys.argv.index("--frames") + 1].split(",")]
-    main(sys.argv[1], times)
+    reopen = "--reopen" in sys.argv
+    if reopen and not close_app():
+        sys.exit("FilmCraft has unsaved changes: ask the user to save or discard them, then run again.")
+    out = main(sys.argv[1], times)
+    if reopen:
+        open_app(out)

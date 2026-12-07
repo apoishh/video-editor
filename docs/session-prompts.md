@@ -44,7 +44,24 @@ Story order: <chronological | best moments first | my order: ...>
 Text: <location titles / day counters / none>
 ```
 
-## 4. Follow-up tweaks (same session or a new one)
+## 4. Review round with labels in FilmCraft (easiest)
+
+In FilmCraft, right-click a clip → **Label**:
+- **Rose** = must change
+- **Yellow** = maybe. Claude puts an alternative on V3 above it, and you delete the V3 clip to keep the original.
+- **Green** on a V3 alternative = take it. **Rose** on a V3 alternative = keep the original.
+
+Save (Ctrl+S), then:
+
+```
+Project: <project-name>
+Labels done and saved. <optional hints: "more beach", "end on a sunset", "keep trip order">
+```
+
+Claude backs up your project, reads the labels, picks steady scenic replacements, rebuilds, and reopens FilmCraft for you.
+If you also trimmed or re-graded things yourself, Claude will tell you what a rebuild would undo before doing it.
+
+## 5. Follow-up tweaks in words (same session or a new one)
 
 ```
 Project: <project-name>

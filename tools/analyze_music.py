@@ -1,6 +1,7 @@
 """Analyze a song: tempo, beats, downbeats, energy curve, rough sections.
 
-usage: analyze_music.py <audio_file> <project_name>
+usage: analyze_music.py <audio_file | song_url> <project_name>
+a URL is downloaded with yt-dlp to projects/<name>/music/ (gitignored; for private edits, check rights before posting)
 writes projects/<name>/beats.json
 """
 import json, sys
@@ -14,7 +15,31 @@ SR = 22050
 HOP = 128  # ~6 ms beat resolution
 
 
+def download_audio(url, dest_dir):
+    """Song link (YouTube etc.) -> mp3 in dest_dir via yt-dlp. Single video only, never the whole playlist."""
+    import yt_dlp
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    opts = {"format": "bestaudio/best", "noplaylist": True, "quiet": True, "outtmpl": str(dest_dir / "%(title)s.%(ext)s"),
+            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}]}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        return Path(ydl.prepare_filename(info)).with_suffix(".mp3")
+
+
 def main(audio, name):
+    if str(audio).startswith(("http://", "https://")):
+        audio = download_audio(audio, ROOT / "projects" / name / "music")
+        print(f"downloaded -> {audio}")
+    result = analyze(audio)
+    out = ROOT / "projects" / name
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "beats.json").write_text(json.dumps(result, indent=1))
+    print(f"{result['tempo']} BPM, {len(result['beats'])} beats, {len(result['sections'])} sections -> {out / 'beats.json'}")
+    return result
+
+
+def analyze(audio):
+    """Beat/energy/section analysis of any audio (or video) file; returns the beats.json dict."""
     audio = Path(audio).resolve()
     y, sr = librosa.load(str(audio), sr=SR, mono=True)
     duration = len(y) / sr
@@ -63,10 +88,6 @@ def main(audio, name):
         "energy_per_second": [round(float(e), 3) for e in energy],
         "sections": sections,
     }
-    out = ROOT / "projects" / name
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "beats.json").write_text(json.dumps(result, indent=1))
-    print(f"{result['tempo']} BPM, {len(beats)} beats, {len(sections)} sections -> {out / 'beats.json'}")
     return result
 
 

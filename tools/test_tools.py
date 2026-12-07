@@ -8,7 +8,7 @@ import numpy as np
 import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).parent))
-import analyze_footage, analyze_music, preview, to_filmcraft  # noqa: E402
+import analyze_footage, analyze_music, analyze_reference, preview, review, to_filmcraft  # noqa: E402
 
 NAME = "_selftest"
 PROJ = preview.ROOT / "projects" / NAME
@@ -86,21 +86,33 @@ def main():
         out = PROJ / "preview.mp4"
         assert frames_in(out) == tl["total_frames"], (frames_in(out), tl["total_frames"])
 
+        # reference analysis on our own beat-synced preview: cuts are known and all sit on beats
+        st = analyze_reference.main(out, NAME)
+        assert st["shots"] >= 3, st["shots"]
+        assert st["music"] and st["music"]["cuts_on_beat"] >= 0.66, st["music"]
+        assert abs(st["music"]["tempo"] - bpm) < 3, st["music"]["tempo"]
+        assert (PROJ / "reference" / "shots.jpg").exists()
+
         # FilmCraft project: same cuts as the timeline (skipped if FilmCraft isn't installed)
         if Path(to_filmcraft.FILMCRAFT_CLI).exists():
             fcproj = to_filmcraft.main(NAME)
-            fc = to_filmcraft.FilmCraft.__new__(to_filmcraft.FilmCraft)
-            fc.p = subprocess.Popen([to_filmcraft.FILMCRAFT_CLI, "mcp", "--project", str(fcproj)], stdin=subprocess.PIPE,
-                                    stdout=subprocess.PIPE, text=True, encoding="utf8")
-            fc.n = 0
-            fc._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
-            seq = json.loads(fc.tool("sequence_inspect")[0]["text"])
-            fc.close()
+            seq = to_filmcraft.inspect_project(fcproj)
             v1, pos = seq["video"][0]["items"], 0
             assert len(v1) == len(tl["clips"]) and len(seq["audio"][0]["items"]) == 1
             for c, x in zip(tl["clips"], v1):
                 assert (x["startFrame"], x["durationFrames"]) == (pos, c["frames"]), (x["startFrame"], pos, x["durationFrames"], c["frames"])
                 pos += c["frames"]
+            r = review.main(NAME)  # fresh build: nothing labelled, no user edits
+            assert r["labels"] == [] and r["user_edits"] == [], r
+            Path(r["backup"]).unlink()
+            # user labels slot 2 Rose and saves -> review reports exactly that
+            fc = to_filmcraft.FilmCraft("--project", str(fcproj))
+            fc.run("edit.label.rose", {"clips": [seq["video"][0]["items"][2]["clip"]]})
+            fc.run("file.save", {})
+            fc.close()
+            r = review.main(NAME)
+            assert [(l["slot"], l["label"]) for l in r["labels"]] == [(2, "Rose")] and r["user_edits"] == [], r
+            Path(r["backup"]).unlink()
         else:
             print("skip FilmCraft check: not installed")
         print("SELFTEST OK")
