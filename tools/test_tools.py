@@ -53,6 +53,9 @@ def main():
         assert len(clips["scenes.mp4"]["shots"]) >= 3, clips["scenes.mp4"]["shots"]
         assert clips["vertical.mov"]["height"] > clips["vertical.mov"]["width"]
         assert Path(clips["scenes.mp4"]["sheet"]).exists()
+        fmts = {g["format"]: g["clips"] for g in a["summary"]["groups"]}
+        assert any("1280x720" in f and "24.0 fps" in f for f in fmts) and any("vertical" in f for f in fmts), fmts
+        assert any("mixed frame rates" in n for n in a["summary"]["notes"]), a["summary"]
 
         # music: click track at 120 BPM, accent every 4th beat (downbeat), first beat at 0.5 s
         sr, bpm, dur = 22050, 120, 20

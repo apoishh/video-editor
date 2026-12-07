@@ -36,7 +36,9 @@ def probe(path):
         "duration": float(info["format"]["duration"]),
         "fps": round(float(num) / float(den), 3) if float(den) else None,
         "width": w, "height": h, "rotation": rotation,
-        "codec": v["codec_name"],
+        "codec": v["codec_name"], "pix_fmt": v.get("pix_fmt"),
+        "bit_depth": 10 if "10" in (v.get("pix_fmt") or "") else 8,
+        "bitrate_mbps": round(int(info["format"].get("bit_rate", 0)) / 1e6, 1),
         "hdr": v.get("color_transfer") in ("smpte2084", "arib-std-b67"),
         "vfr": v.get("avg_frame_rate") != v.get("r_frame_rate"),
         "has_audio": any(s["codec_type"] == "audio" for s in info["streams"]),
@@ -152,10 +154,39 @@ def main(folder, name):
         except Exception as e:  # one broken file must not kill the whole folder
             skipped.append(str(p))
             print(f"FAIL {p.name}: {e}")
-    result = {"folder": str(folder.resolve()), "clips": clips, "skipped": skipped}
+    result = {"folder": str(folder.resolve()), "summary": summarize(clips), "clips": clips, "skipped": skipped}
     (out_dir / "analysis.json").write_text(json.dumps(result, indent=1))
     print(f"{len(clips)} clips -> {out_dir / 'analysis.json'}")
+    print("FOOTAGE SPECS (confirm output settings with the user):")
+    for g in result["summary"]["groups"]:
+        print(f"  {g['clips']:>3} clips  {g['format']}  ({g['minutes']} min)")
+    print(f"  total {result['summary']['total_minutes']} min" + "".join(f"\n  note: {n}" for n in result["summary"]["notes"]))
     return result
+
+
+def summarize(clips):
+    """Group clips by resolution/fps/codec/bit depth/HDR so the user can confirm the output settings."""
+    groups = {}
+    for c in clips:
+        short = min(c["width"], c["height"])
+        name = next(n for px, n in ((2160, "4K"), (1440, "1440p"), (1080, "1080p"), (720, "720p"), (0, "SD")) if short >= px)
+        label = (f"{c['width']}x{c['height']} {name}"
+                 f" @ {c['fps']} fps, {c['codec']} {c['bit_depth']}-bit, {'HDR' if c['hdr'] else 'SDR Rec.709'}"
+                 f"{', vertical' if c['height'] > c['width'] else ''}")
+        g = groups.setdefault(label, {"format": label, "clips": 0, "minutes": 0.0})
+        g["clips"] += 1
+        g["minutes"] = round(g["minutes"] + c["duration"] / 60, 1)
+    notes = []
+    if len({c["fps"] for c in clips}) > 1:
+        notes.append("mixed frame rates: pick one sequence fps (usually the most common); others get converted")
+    if any(c["hdr"] for c in clips):
+        notes.append("HDR clips present: preview tone-maps them to SDR Rec.709")
+    if any(c["vfr"] for c in clips):
+        notes.append("variable frame rate clips (phone footage): converted to constant fps on render")
+    if any(c["fps"] and c["fps"] >= 50 for c in clips):
+        notes.append("50/60+ fps clips: usable for smooth slow motion")
+    return {"groups": sorted(groups.values(), key=lambda g: -g["clips"]),
+            "total_minutes": round(sum(c["duration"] for c in clips) / 60, 1), "notes": notes}
 
 
 if __name__ == "__main__":
