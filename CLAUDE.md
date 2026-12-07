@@ -28,7 +28,10 @@ Self-check after changing any tool: `.venv\Scripts\python.exe tools\test_tools.p
 Until a tool exists, do that step by hand with ffmpeg/ffprobe and say so.
 
 ## Cinematic defaults (override with the brief or style.md)
-- 1920×1080, 24 fps (30 fps when the brief asks for snappy/social), Rec.709.
+- 1920×1080 at the **source frame rate** (the user's A6700 shoots 25 fps; converting 25 → 24 judders). Rec.709.
+- Only use `speed` < 1 on high-frame-rate clips (50/100 fps). On 25 fps footage it stutters.
+- Grade: `"look": "golden"` (see `LOOKS` in `tools/preview.py`). It's tuned so overcast skies don't go olive-green.
+- On big folders, analysis runs at about 1 min per 1 min of 4K footage. Run it in the background.
 - Shot length: 1–2 beats on high energy, 2–4 beats on calm parts. Never use a shot's shaky start or end.
 - Transitions are mostly hard cuts; use a dip or crossfade only at section changes.
 - Light grade: a gentle S-curve, a slight warm or teal-orange tone, no crushed blacks.

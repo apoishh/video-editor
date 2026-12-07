@@ -9,6 +9,7 @@ edit.json:
   "fps": 24, "width": 1920, "height": 1080,          # optional, these are the defaults
   "music": {"path": "C:/song.mp3", "start": 12.0},   # optional; start = offset into the song
   "fade_out": 1.5,                                    # seconds of video+audio fade at the end
+  "look": "golden",                                   # optional grade: a LOOKS name or a raw ffmpeg filter chain
   "clips": [
     {"src": "C:/footage/a.mp4", "in": 4.0, "beats": 2},           # length in beats (needs music)
     {"src": "C:/footage/b.mp4", "in": 0.5, "dur": 1.8, "speed": 0.5, "transition": "dip"}
@@ -22,7 +23,15 @@ from bisect import bisect_left
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HDR_TO_709 = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
+# "look" in edit.json: a name from LOOKS, or any raw ffmpeg filter chain. Applied after scaling (cheap at 1080p).
+LOOKS = {
+    # warm golden-hour: warmer white balance, soft S-curve with barely lifted blacks, amber highlights,
+    # a touch less green (teal shadows turned overcast skies olive), light vignette
+    "golden": "colortemperature=temperature=4600:mix=0.7,"
+              "curves=master='0/0.02 0.25/0.2 0.5/0.5 0.75/0.81 1/0.97',"
+              "colorbalance=rh=0.04:bh=-0.05:gm=-0.015,eq=saturation=1.18,vignette=angle=PI/6",
+}
+HDR_TO_709 ="zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
 
 
 def nearest(beats, t):
@@ -79,6 +88,8 @@ def render(edit, tl, dest):
             vf += [f"setpts=(PTS-STARTPTS)/{c['speed']}", f"fps={fps}",
                    f"scale={w}:{h}:force_original_aspect_ratio=increase", f"crop={w}:{h}", "setsar=1",
                    "tpad=stop_mode=clone:stop_duration=5"]  # pads if the source runs short, keeps cuts exact
+            if edit.get("look"):
+                vf.append(LOOKS.get(edit["look"], edit["look"]))
             if c["transition"] == "dip" or i == 0:
                 vf.append(f"fade=t=in:st=0:d={min(0.3, c['frames'] / fps / 2)}")
             if i == len(tl["clips"]) - 1 and fade_out:
