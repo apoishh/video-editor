@@ -38,6 +38,15 @@ def main():
         ff("-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30:duration=3", "-pix_fmt", "yuv420p", str(foot / "vertical.mov"))
         (foot / "notes.txt").write_text("not a video")
 
+        # shake: same scene, steady vs randomly jittered crop
+        ff("-f", "lavfi", "-i", "mandelbrot=size=960x540:rate=25", "-t", "4", "-vf", "crop=800:450:80:45",
+           "-pix_fmt", "yuv420p", str(tmp / "steady.mp4"))
+        ff("-f", "lavfi", "-i", "mandelbrot=size=960x540:rate=25", "-t", "4",
+           "-vf", "crop=800:450:80+40*sin(n*1.7):45+30*cos(n*2.3)", "-pix_fmt", "yuv420p", str(tmp / "shaky.mp4"))
+        s_steady = analyze_footage.steadiest(tmp / "steady.mp4", 2)[1]
+        s_shaky = analyze_footage.steadiest(tmp / "shaky.mp4", 2)[1]
+        assert s_shaky > 3 * s_steady + 1, ("shake score", s_steady, s_shaky)
+
         a = analyze_footage.main(foot, NAME)
         clips = {c["name"]: c for c in a["clips"]}
         assert set(clips) == {"scenes.mp4", "vertical.mov"}, clips.keys()

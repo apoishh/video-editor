@@ -28,6 +28,8 @@ Self-check after changing any tool: `.venv\Scripts\python.exe tools\test_tools.p
 Until a tool exists, do that step by hand with ffmpeg/ffprobe and say so.
 
 ## Cinematic defaults (override with the brief or style.md)
+- **The user's taste:** scenery over people/selfies, and steady shots. Check candidates with `analyze_footage.steadiest(path, seconds)` → (best start, jitter). Below ~0.3 is tripod-steady; above ~1 reads as shaky.
+- **Label workflow in FilmCraft:** Rose = must replace, Yellow = put an alternative on V3 (`"alt"` in edit.json), Green = my new picks. Read the labels from the saved `.fcproj` (`sequence_inspect`, each item's `label`). Back up the file, and check there are no timing or grade edits before rebuilding. Close FilmCraft with a normal window close before rebuilding (if it doesn't exit, it has unsaved changes: ask the user), then reopen it with the project.
 - 1920×1080 at the **source frame rate** (the user's A6700 shoots 25 fps; converting 25 → 24 judders). Rec.709.
 - Only use `speed` < 1 on high-frame-rate clips (50/100 fps). On 25 fps footage it stutters.
 - Grade: `"look": "golden"` (see `LOOKS` in `tools/preview.py`). It's tuned so overcast skies don't go olive-green.

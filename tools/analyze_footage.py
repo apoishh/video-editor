@@ -90,6 +90,35 @@ def contact_sheet(samples, dest):
     sheet.save(dest, quality=80)
 
 
+SHAKE_FPS = 12.5
+
+
+def shake_profile(path, width=256):
+    """Per-step camera jitter (px at `width`): change in global frame shift between consecutive samples.
+    A smooth pan or tripod shot stays near 0; handheld wobble spikes. Returns (times, jitter)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"fps={SHAKE_FPS},scale={width}:-2,format=gray",
+                          "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    probe_h = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"scale={width}:-2", "-frames:v", "1",
+                              "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+    h = len(probe_h) // width
+    frames = np.frombuffer(raw, np.uint8)[: len(raw) // (width * h) * width * h].reshape(-1, h, width).astype(np.float32)
+    win = cv2.createHanningWindow((width, h), cv2.CV_32F)
+    shifts = np.array([cv2.phaseCorrelate(a, b, win)[0] for a, b in zip(frames, frames[1:])])
+    jitter = np.linalg.norm(np.diff(shifts, axis=0), axis=1) if len(shifts) > 1 else np.zeros(0)
+    return np.arange(len(jitter)) / SHAKE_FPS, jitter
+
+
+def steadiest(path, length, profile=None):
+    """Start time of the steadiest `length`-second window, and its mean jitter (lower = steadier)."""
+    t, j = profile or shake_profile(path)
+    n = max(1, int(length * SHAKE_FPS))
+    if len(j) <= n:
+        return 0.0, float(j.mean()) if len(j) else 0.0
+    means = np.convolve(j, np.ones(n) / n, mode="valid")
+    i = int(np.argmin(means))
+    return round(float(t[i]), 2), round(float(means[i]), 3)
+
+
 def analyze_clip(path, sheets_dir):
     meta = probe(path)
     if meta is None:
