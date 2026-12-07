@@ -62,15 +62,15 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Scope:** M
 
 ### Checkpoint B
-- [ ] Your real folder + song → watched a 30–60 s beat-synced preview. Feedback noted in CLAUDE.md.
+- [x] Your real folder + song → 44.6 s beat-synced preview (Krabi 2026, DtMF chorus, golden grade). *Your feedback still to note.*
 
 ## Phase 3: FilmCraft timeline
 
 ### Task 6: Build the FilmCraft project from edit.json
 **Description:** Claude-driven step (documented in CLAUDE.md, with a helper only if the command calls repeat): create a 16:9 sequence, import the media, place clips per edit.json, add music on A1 and save as `.fcproj`. Fallback: `tools/to_fcpxml.py` writes FCPXML 1.10 for FilmCraft to import.
 **Acceptance criteria:**
-- [ ] The project opens in FilmCraft with cuts matching the preview within 1 frame
-- [ ] You can trim, reorder and export it yourself
+- [x] The project reopens with all 35 cuts matching timeline.json exactly (frame, length, source in); FilmCraft frames match the preview and the raw source
+- [ ] You can trim, reorder and export it yourself *(waiting on you: open krabi-2026.fcproj)*
 **Verification:** FilmCraft screenshot plus your manual tweak test
 **Dependencies:** 5, Checkpoint A
 **Files:** `CLAUDE.md`, maybe `tools/to_fcpxml.py`

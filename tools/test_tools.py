@@ -8,7 +8,7 @@ import numpy as np
 import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).parent))
-import analyze_footage, analyze_music, preview  # noqa: E402
+import analyze_footage, analyze_music, preview, to_filmcraft  # noqa: E402
 
 NAME = "_selftest"
 PROJ = preview.ROOT / "projects" / NAME
@@ -76,6 +76,24 @@ def main():
         assert abs(tl["total"] - 6.0) < 0.1, tl["total"]  # 2 + 2 (0.9 s snapped) + 4 + 4 beats at 0.5 s
         out = PROJ / "preview.mp4"
         assert frames_in(out) == tl["total_frames"], (frames_in(out), tl["total_frames"])
+
+        # FilmCraft project: same cuts as the timeline (skipped if FilmCraft isn't installed)
+        if Path(to_filmcraft.FILMCRAFT_CLI).exists():
+            fcproj = to_filmcraft.main(NAME)
+            fc = to_filmcraft.FilmCraft.__new__(to_filmcraft.FilmCraft)
+            fc.p = subprocess.Popen([to_filmcraft.FILMCRAFT_CLI, "mcp", "--project", str(fcproj)], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, text=True, encoding="utf8")
+            fc.n = 0
+            fc._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+            seq = json.loads(fc.tool("sequence_inspect")[0]["text"])
+            fc.close()
+            v1, pos = seq["video"][0]["items"], 0
+            assert len(v1) == len(tl["clips"]) and len(seq["audio"][0]["items"]) == 1
+            for c, x in zip(tl["clips"], v1):
+                assert (x["startFrame"], x["durationFrames"]) == (pos, c["frames"]), (x["startFrame"], pos, x["durationFrames"], c["frames"])
+                pos += c["frames"]
+        else:
+            print("skip FilmCraft check: not installed")
         print("SELFTEST OK")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

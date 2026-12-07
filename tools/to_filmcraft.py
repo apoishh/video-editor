@@ -1,0 +1,147 @@
+"""Build an editable FilmCraft project from timeline.json (made by preview.py) over FilmCraft's MCP server.
+
+usage: to_filmcraft.py <project_name> [--frames t1,t2,...]
+reads  projects/<name>/edit.json + timeline.json
+writes projects/<name>/<name>.fcproj   (open it in FilmCraft to tweak and export)
+       projects/<name>/fc_frame_<t>.png for each --frames time (FilmCraft's own render, to compare with the preview)
+
+Layout: V1 = footage (camera audio off), V2 = one adjustment layer with the grade, A1 = music.
+"""
+import base64, json, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FILMCRAFT_CLI = r"C:\Program Files\FilmCraft\filmcraft-cli.exe"
+TPS = 254016000000  # FilmCraft ticks per second
+# edit.json "look" -> FilmCraft Lumetri preset (+ extra Lumetri params)
+LOOKS = {"golden": ("Golden Dusk", {"vignette_on": True, "vignette_amount": -1.0})}
+
+
+class FilmCraft:
+    """Minimal MCP stdio client for filmcraft-cli (one headless session)."""
+
+    def __init__(self):
+        self.p = subprocess.Popen([FILMCRAFT_CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, encoding="utf8")
+        self.n = 0
+        self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                 "clientInfo": {"name": "video-editor", "version": "1"}})
+        self._rpc("notifications/initialized", notify=True)
+
+    def _rpc(self, method, params=None, notify=False):
+        msg = {"jsonrpc": "2.0", "method": method, **({"params": params} if params is not None else {})}
+        if not notify:
+            self.n += 1
+            msg["id"] = self.n
+        self.p.stdin.write(json.dumps(msg) + "\n")
+        self.p.stdin.flush()
+        while not notify:
+            line = self.p.stdout.readline()
+            if not line:
+                raise RuntimeError("filmcraft-cli exited")
+            r = json.loads(line)
+            if r.get("id") == self.n:
+                if "error" in r:
+                    raise RuntimeError(f"{method}: {r['error']}")
+                return r["result"]
+
+    def tool(self, name, args=None):
+        r = self._rpc("tools/call", {"name": name, "arguments": args or {}})
+        if r.get("isError"):
+            raise RuntimeError(f"{name} {json.dumps(args)[:300]}: {r['content'][0].get('text')}")
+        return r["content"]
+
+    def run(self, cmd, params=None):
+        text = self.tool("command_run", {"id": cmd, "params": params or {}})[0].get("text", "")
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text
+
+    def close(self):
+        self.p.stdin.close()
+        self.p.wait(30)
+
+
+def main(name, frame_times=()):
+    proj = ROOT / "projects" / name
+    edit = json.loads((proj / "edit.json").read_text())
+    tl = json.loads((proj / "timeline.json").read_text())
+    fps = tl["fps"]
+    tpf = TPS // fps if TPS % fps == 0 else TPS / fps
+    music = edit.get("music")
+
+    fc = FilmCraft()
+    try:
+        srcs = list(dict.fromkeys(c["src"] for c in tl["clips"]))
+        paths = srcs + ([music["path"]] if music else [])
+        imp = json.loads(fc.tool("media_import", {"paths": [str(Path(p)) for p in paths]})[0]["text"])
+        if imp["errors"] or len(imp["items"]) != len(paths):
+            raise RuntimeError(f"import failed: {imp}")
+        item = dict(zip(paths, imp["items"]))
+
+        fc.run("file.newSequence", {"name": name, "width": edit.get("width", 1920),
+                                    "height": edit.get("height", 1080), "fps": fps})
+        clips, frame = [], 0
+        for c in tl["clips"]:
+            if c["speed"] != 1:
+                print(f"  note: speed {c['speed']} not applied in FilmCraft yet ({Path(c['src']).name})")
+            r = fc.run("timeline.place", {"item": item[c["src"]], "track": "V1", "time": int(frame * tpf),
+                                          "sourceIn": int(round(c["in"] * TPS)), "duration": int(c["frames"] * tpf),
+                                          "audio": False})
+            clips.append(r["clips"][0])
+            if c["transition"] == "dip":
+                fc.run("sequence.applyVideoTransition", {"clip": r["clips"][0], "effect": "dip_to_black",
+                                                         "frames": 8, "edge": "in", "align": "start"})
+            frame += c["frames"]
+        assert frame == tl["total_frames"], (frame, tl["total_frames"])
+        fc.run("clip.fillFrame", {"clips": clips})  # 4K in a 1080p sequence lands at 100% (2x zoom); match preview's cover-crop
+
+        fade = int(edit.get("fade_out", 1.0) * fps)
+        fc.run("sequence.applyVideoTransition", {"clip": clips[0], "effect": "dip_to_black", "frames": 8,
+                                                 "edge": "in", "align": "start"})
+        if fade:
+            fc.run("sequence.applyVideoTransition", {"clip": clips[-1], "effect": "dip_to_black",
+                                                     "frames": min(fade, tl["clips"][-1]["frames"]),
+                                                     "edge": "out", "align": "end"})
+        if music:
+            r = fc.run("timeline.place", {"item": item[music["path"]], "track": "A1", "time": 0,
+                                          "sourceIn": int(round(music.get("start", 0) * TPS)),
+                                          "duration": int(frame * tpf), "video": False})
+            if fade:
+                fc.run("sequence.applyAudioTransition", {"clip": r["clips"][0], "effect": "constant_power",
+                                                         "frames": fade, "edge": "out", "align": "end"})
+
+        look = edit.get("look")
+        if look in LOOKS:
+            preset, extra = LOOKS[look]
+            adj = fc.run("file.newAdjustmentLayer", {"seconds": frame / fps})
+            adj_item = adj["item"] if isinstance(adj, dict) else adj
+            r = fc.run("timeline.place", {"item": adj_item, "track": "V2", "time": 0, "duration": int(frame * tpf)})
+            layer = r["clips"][0]
+            fc.run("lumetri.applyPreset", {"name": preset, "clips": [layer]})
+            for k, v in extra.items():
+                fc.run("effects.setParam", {"clip": layer, "effect": "lumetri", "param": k, "value": v})
+        elif look:
+            print(f"  note: look '{look}' has no FilmCraft preset mapping; grade it in FilmCraft")
+
+        for t in frame_times:
+            for part in fc.tool("render_preview", {"seconds": t}):
+                if part["type"] == "image":
+                    (proj / f"fc_frame_{t}.png").write_bytes(base64.b64decode(part["data"]))
+
+        dest = proj / f"{name}.fcproj"
+        fc.run("file.saveAs", {"path": str(dest)})
+        print(f"{len(clips)} clips, {frame} frames -> {dest}")
+        return dest
+    finally:
+        fc.close()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    times = []
+    if "--frames" in sys.argv:
+        times = [float(x) for x in sys.argv[sys.argv.index("--frames") + 1].split(",")]
+    main(sys.argv[1], times)
