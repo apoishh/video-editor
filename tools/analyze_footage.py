@@ -1,7 +1,9 @@
 """Analyze a footage folder: clip metadata, shots, per-shot scores, contact sheets.
 
 usage: analyze_footage.py <footage_folder> <project_name>
+       analyze_footage.py --speech <project_name>   (add speech detection to an existing analysis.json)
 writes projects/<name>/analysis.json and projects/<name>/sheets/<clip>.jpg
+Per clip "speech": [[start, end], ...] seconds where someone talks, "speech_ratio": share of the clip.
 """
 import json, subprocess, sys
 from pathlib import Path
@@ -121,6 +123,25 @@ def steadiest(path, length, profile=None):
     return round(float(t[i]), 2), round(float(means[i]), 3)
 
 
+def speech_segments(path):
+    """Where people talk in a clip's audio: [[start, end], ...] in seconds.
+    Silero neural VAD (bundled with faster-whisper): wind and surf don't trigger it the way simple VADs do.
+    Still a hint: shouting kids or a busker count as speech too."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000",
+                          "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    ts = get_speech_timestamps(x, VadOptions(min_speech_duration_ms=400, min_silence_duration_ms=500))
+    return [[round(t["start"] / 16000, 2), round(t["end"] / 16000, 2)] for t in ts]
+
+
+def add_speech(c):
+    segs = speech_segments(c["path"]) if c.get("has_audio") else []
+    c["speech"] = segs
+    c["speech_ratio"] = round(sum(e - s for s, e in segs) / c["duration"], 3) if c["duration"] else 0.0
+    return c
+
+
 def analyze_clip(path, sheets_dir):
     meta = probe(path)
     if meta is None:
@@ -135,7 +156,21 @@ def analyze_clip(path, sheets_dir):
     sheet = sheets_dir / f"{path.stem}.jpg"
     if samples:
         contact_sheet(samples, sheet)
-    return {"path": str(path), "name": path.name, **meta, "sheet": str(sheet), "shots": shots}
+    return add_speech({"path": str(path), "name": path.name, **meta, "sheet": str(sheet), "shots": shots})
+
+
+def speech_only(name):
+    """Add speech/speech_ratio to an existing analysis.json without redoing the slow video analysis."""
+    p = ROOT / "projects" / name / "analysis.json"
+    a = json.loads(p.read_text())
+    for c in a["clips"]:
+        add_speech(c)
+    p.write_text(json.dumps(a, indent=1))
+    talk = sorted((c for c in a["clips"] if c["speech_ratio"] > 0.1), key=lambda c: -c["speech_ratio"])
+    print(f"{len(talk)} clips with talking (>10% speech):")
+    for c in talk:
+        print(f"  {c['name']}: {c['speech_ratio']:.0%}  {c['speech'][:4]}")
+    return a
 
 
 def main(folder, name):
@@ -190,6 +225,9 @@ def summarize(clips):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) == 3 and sys.argv[1] == "--speech":
+        speech_only(sys.argv[2])
+    elif len(sys.argv) == 3:
+        main(sys.argv[1], sys.argv[2])
+    else:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])

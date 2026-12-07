@@ -102,10 +102,10 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Scope:** S
 
 ### Task 9: Song links and vlog mode
-**Description:** Song from a link (yt-dlp audio → `beats.json`). Vlog mode: detect clips with speech (audio energy / a simple voice check), keep their natural audio ducked under the music, and allow longer shots.
+**Description:** Song from a link (yt-dlp audio → `beats.json`). Vlog mode: detect clips with speech (Silero VAD from faster-whisper; webrtcvad and an energy check both mistook wind and surf for talking), keep their natural audio ducked under the music, and allow longer shots.
 **Acceptance criteria:**
 - [x] A link-based song works end to end (`analyze_music.py <link> <name>`)
-- [ ] Speech clips keep their audio, with the music ducked
+- [x] Speech clips keep their audio, with the music ducked (preview: VAD regions, -12 dB, 0.8 s ramps; FilmCraft: A2 Dialogue + auto-ducking)
 **Verification:** a test session using `docs/session-prompts.md`
 **Dependencies:** 4, 5
 **Files:** `tools/analyze_music.py`, `tools/analyze_footage.py`, `tools/preview.py`

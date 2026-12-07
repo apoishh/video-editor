@@ -53,7 +53,7 @@ Repo hygiene (.gitignore, CLAUDE.md, prompt guide) ── push to GitHub
 
 ### Phase 4: Style from inspiration
 - [ ] Task 8: Reference video analysis (download, cut pacing and style notes)
-- [ ] Task 9: Song links and vlog mode (yt-dlp audio, voice-keeping clips)
+- [x] Task 9: Song links and vlog mode (yt-dlp audio, voice-keeping clips)
 
 ### Checkpoint D (done)
 - [ ] Full edit session run from `docs/session-prompts.md` with folder + song + reference link

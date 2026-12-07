@@ -6,7 +6,8 @@ reads  projects/<name>/edit.json + timeline.json
 writes projects/<name>/<name>.fcproj   (open it in FilmCraft to tweak and export)
        projects/<name>/fc_frame_<t>.png for each --frames time (FilmCraft's own render, to compare with the preview)
 
-Layout: V1 = footage (camera audio off), V2 = one adjustment layer with the grade, A1 = music.
+Layout: V1 = footage, V2 = one adjustment layer with the grade, V3 = "alt" alternatives, A1 = music,
+A2 = camera audio of "audio": true clips (vlog), typed Dialogue; the music is auto-ducked under it.
 """
 import base64, json, subprocess, sys
 from pathlib import Path
@@ -104,14 +105,16 @@ def main(name, frame_times=()):
 
         fc.run("file.newSequence", {"name": name, "width": edit.get("width", 1920),
                                     "height": edit.get("height", 1080), "fps": fps})
-        clips, alts, frame = [], [], 0
+        clips, alts, voices, frame = [], [], [], 0
         for c in tl["clips"]:
             if c["speed"] != 1:
                 print(f"  note: speed {c['speed']} not applied in FilmCraft yet ({Path(c['src']).name})")
+            voice = bool(c.get("audio")) and c["speed"] == 1  # vlog: camera audio kept on A2
             r = fc.run("timeline.place", {"item": item[c["src"]], "track": "V1", "time": int(frame * tpf),
                                           "sourceIn": int(round(c["in"] * TPS)), "duration": int(c["frames"] * tpf),
-                                          "audio": False})
+                                          "audio": voice, **({"audioTrack": "A2"} if voice else {})})
             clips.append(r["clips"][0])
+            voices += r["clips"][1:]
             if c.get("label"):
                 fc.run(f"edit.label.{c['label']}", {"clips": [r["clips"][0]]})
             if "alt" in c:  # alternative on V3, same slot; the user deletes/disables it to fall back
@@ -141,6 +144,15 @@ def main(name, frame_times=()):
             if fade:
                 fc.run("sequence.applyAudioTransition", {"clip": r["clips"][0], "effect": "constant_power",
                                                          "frames": fade, "edge": "out", "align": "end"})
+            if voices:  # FilmCraft's auto-ducking: music volume keyframes wherever the dialogue clips talk
+                fc.run("essentialSound.setType", {"clips": voices, "type": "dialogue"})
+                fc.run("essentialSound.setType", {"clips": [r["clips"][0]], "type": "music"})
+                fc.run("essentialSound.set", {"clips": [r["clips"][0]], "key": "ducking.reduceDb",
+                                              "value": edit.get("duck_db", -12)})
+                fc.run("essentialSound.generateDucking", {"clips": [r["clips"][0]]})
+        for c, v in zip([c for c in tl["clips"] if c.get("audio") and c["speed"] == 1], voices):
+            if c.get("gain_db"):
+                fc.run("clip.audioGain", {"clips": [v], "mode": "set", "db": c["gain_db"]})
 
         look = edit.get("look")
         if look in LOOKS:

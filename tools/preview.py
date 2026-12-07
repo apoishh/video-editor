@@ -17,6 +17,8 @@ edit.json:
 }
 "dur" cuts are snapped to the nearest beat unless "snap": false is set on the clip.
 "speed" < 1 is slow motion; source used = timeline length * speed.
+Vlog: "audio": true on a clip keeps its camera audio (optional "gain_db": 3). The music ducks by top-level
+"duck_db" (default -12) wherever someone talks in those clips, with 0.8 s ramps like FilmCraft's auto-ducking.
 FilmCraft-only (ignored by the preview): "label": "green" colors the clip; "alt": {"src", "in"} puts an
 alternative shot on V3 above it (same slot) so the user can delete/disable it to fall back to the original.
 """
@@ -68,7 +70,7 @@ def resolve(edit, beats_doc=None):
         out.append({"src": c["src"], "in": c.get("in", 0.0), "out": round(c.get("in", 0.0) + frames / fps * speed, 3),
                     "start": round(frame_pos / fps, 4), "frames": frames, "speed": speed,
                     "transition": c.get("transition", "cut"),
-                    **{k: c[k] for k in ("label", "alt") if k in c}})  # FilmCraft-only extras
+                    **{k: c[k] for k in ("label", "alt", "audio", "gain_db") if k in c}})
         frame_pos = end_frame
         t = end_frame / fps
     return {"fps": fps, "total_frames": frame_pos, "total": round(frame_pos / fps, 4), "clips": out}
@@ -78,6 +80,56 @@ def is_hdr(src):
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
                         "-of", "csv=p=0", src], capture_output=True, text=True)
     return r.stdout.strip() in ("smpte2084", "arib-std-b67")
+
+
+def has_audio(src):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                        "-of", "csv=p=0", src], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+DUCK_RAMP = 0.8  # seconds, FilmCraft's ducking fade
+
+
+def voice_clips(tl):
+    """Timeline clips that keep their camera audio (speed 1 only; slow-mo audio is useless)."""
+    out = []
+    for c in tl["clips"]:
+        if c.get("audio") and c["speed"] != 1:
+            print(f"  note: audio dropped on slow-motion clip {Path(c['src']).name}")
+        elif c.get("audio"):
+            out.append(c)
+    return out
+
+
+def duck_regions(tl, ramp=DUCK_RAMP):
+    """Timeline [start, end] where someone talks in a voice clip; gaps shorter than two ramps are bridged."""
+    import analyze_footage
+    segs = []
+    for c in voice_clips(tl):
+        dur = c["frames"] / tl["fps"]
+        for s, e in analyze_footage.speech_segments(c["src"]):
+            s, e = max(s, c["in"]), min(e, c["in"] + dur)
+            if e > s:
+                segs.append([c["start"] + s - c["in"], c["start"] + e - c["in"]])
+    merged = []
+    for s, e in sorted(segs):
+        if merged and s - merged[-1][1] <= 2 * ramp:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return [[round(s, 3), round(e, 3)] for s, e in merged]
+
+
+def duck_filter(regions, duck_db=-12, ramp=DUCK_RAMP):
+    """ffmpeg volume filter: duck_db inside each region, linear-in-dB ramps of `ramp` s outside its edges."""
+    if not regions:
+        return "anull"
+    terms = [f"{duck_db}*clip(min((t-{s - ramp})/{ramp},({e + ramp}-t)/{ramp}),0,1)" for s, e in regions]
+    expr = terms[0]
+    for x in terms[1:]:
+        expr = f"min({expr},{x})"
+    return f"volume=eval=frame:volume='pow(10,({expr})/20)'"
 
 
 def render(edit, tl, dest):
@@ -107,9 +159,23 @@ def render(edit, tl, dest):
         (tmp / "list.txt").write_text("\n".join(listing))
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt")]
         music = edit.get("music")
+        voices = [c for c in voice_clips(tl) if has_audio(c["src"])]
+        chains, mix = [], []
         if music:
-            cmd += ["-ss", str(music.get("start", 0)), "-i", music["path"], "-map", "0:v", "-map", "1:a",
-                    "-af", f"afade=t=out:st={max(0, tl['total'] - fade_out)}:d={fade_out}", "-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-ss", str(music.get("start", 0)), "-i", music["path"]]
+            duck = duck_filter(duck_regions(tl), edit.get("duck_db", -12)) if voices else "anull"
+            chains.append(f"[1:a]aresample=48000,{duck}[m]")
+            mix.append("[m]")
+        for c in voices:
+            k, d = len(mix) + 1, c["frames"] / fps
+            cmd += ["-ss", str(c["in"]), "-t", str(d), "-i", c["src"]]
+            chains.append(f"[{k}:a]aresample=48000,volume={c.get('gain_db', 0)}dB,afade=t=in:d=0.03,"
+                          f"afade=t=out:st={max(0, d - 0.03)}:d=0.03,adelay={round(c['start'] * 1000)}:all=1[v{k}]")
+            mix.append(f"[v{k}]")
+        if mix:
+            fade = f"afade=t=out:st={max(0, tl['total'] - fade_out)}:d={fade_out}" if fade_out else "anull"
+            chains.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=longest,{fade}[a]")
+            cmd += ["-filter_complex", ";".join(chains), "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
         cmd += ["-c:v", "copy", "-t", str(tl["total"]), str(dest)]
         subprocess.run(cmd, check=True)
     finally:

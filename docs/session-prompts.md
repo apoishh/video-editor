@@ -44,6 +44,8 @@ Story order: <chronological | best moments first | my order: ...>
 Text: <location titles / day counters / none>
 ```
 
+Claude lists the clips where someone talks (found automatically) and keeps their sound. The music drops by about 12 dB while people talk and comes back between sentences, in the preview and in FilmCraft (voices on A2). To change how much the music drops, select the music clip in FilmCraft → Essential Sound → Ducking, or tell Claude "duck the music less".
+
 ## 4. Review round with labels in FilmCraft (easiest)
 
 In FilmCraft, right-click a clip → **Label**:

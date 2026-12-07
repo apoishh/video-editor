@@ -37,6 +37,15 @@ def main():
            "[2]trim=duration=3,setpts=PTS-STARTPTS[m];[0][1][m]concat=n=3:v=1", "-pix_fmt", "yuv420p", str(foot / "scenes.mp4"))
         ff("-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30:duration=3", "-pix_fmt", "yuv420p", str(foot / "vertical.mov"))
         (foot / "notes.txt").write_text("not a video")
+        # vlog: a talking clip, 1 s of silence then Windows text-to-speech
+        wav = tmp / "speech.wav"
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+                        f"$s.SetOutputToWaveFile('{wav}'); $s.Speak('Hello everyone, welcome to the beach. "
+                        "Today we are hiking up to the viewpoint.'); $s.Dispose()"], check=True)
+        ff("-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=7", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+           "-i", str(wav), "-filter_complex", "[2]adelay=1000:all=1,aresample=48000[s];[1][s]amix=inputs=2:duration=first:normalize=0[a]",
+           "-map", "0:v", "-map", "[a]", "-t", "7", "-pix_fmt", "yuv420p", "-c:a", "aac", str(foot / "talk.mp4"))
 
         # shake: same scene, steady vs randomly jittered crop
         ff("-f", "lavfi", "-i", "mandelbrot=size=960x540:rate=25", "-t", "4", "-vf", "crop=800:450:80:45",
@@ -49,7 +58,10 @@ def main():
 
         a = analyze_footage.main(foot, NAME)
         clips = {c["name"]: c for c in a["clips"]}
-        assert set(clips) == {"scenes.mp4", "vertical.mov"}, clips.keys()
+        assert set(clips) == {"scenes.mp4", "vertical.mov", "talk.mp4"}, clips.keys()
+        talk = clips["talk.mp4"]["speech"]
+        assert talk and 0.5 <= talk[0][0] <= 1.3 and talk[-1][1] > 5, talk  # speech starts at 1.0 s
+        assert clips["scenes.mp4"]["speech"] == [] and clips["talk.mp4"]["speech_ratio"] > 0.5
         assert len(clips["scenes.mp4"]["shots"]) >= 3, clips["scenes.mp4"]["shots"]
         assert clips["vertical.mov"]["height"] > clips["vertical.mov"]["width"]
         assert Path(clips["scenes.mp4"]["sheet"]).exists()
@@ -78,16 +90,30 @@ def main():
             {"src": str(foot / "scenes.mp4"), "in": 4.2, "dur": 0.9},
             {"src": str(foot / "vertical.mov"), "in": 0.0, "beats": 4, "speed": 0.5, "transition": "dip"},
             {"src": str(foot / "scenes.mp4"), "in": 9.5, "beats": 4},  # only 0.5 s of source left: must pad
+            {"src": str(foot / "talk.mp4"), "in": 1.0, "beats": 4, "audio": True},  # vlog: keeps its voice
         ]}
         (PROJ / "edit.json").write_text(json.dumps(edit))
+
+        # ducking envelope on a steady tone: -12 dB inside the region, untouched well outside it
+        ff("-f", "lavfi", "-i", "sine=f=440:d=8", "-af", preview.duck_filter([[3, 5]], -12), str(tmp / "duck.wav"))
+        y, sr = sf.read(tmp / "duck.wav")
+        rms = lambda a, b: float(np.sqrt(np.mean(y[int(a * sr):int(b * sr)] ** 2)))  # noqa: E731
+        assert abs(rms(3.2, 4.8) / rms(0.5, 1.5) - 10 ** (-12 / 20)) < 0.01 and abs(rms(6.5, 7.5) / rms(0.5, 1.5) - 1) < 0.01
+
         tl = preview.main(NAME)
+        regions = preview.duck_regions(tl)  # talk clip sits at 6.0-8.0 and talks the whole time
+        assert len(regions) == 1 and abs(regions[0][0] - 6.0) < 0.05 and abs(regions[0][1] - 8.0) < 0.05, regions
         starts = [c["start"] for c in tl["clips"]] + [tl["total"]]
         beat_grid = [b - 0.5 for b in m["beats"] if b >= 0.5]
         for s in starts:  # every cut lands on a beat (within one frame)
             assert min(abs(s - b) for b in beat_grid) <= 1 / 24 + 1e-6, (s, beat_grid[:12])
-        assert abs(tl["total"] - 6.0) < 0.1, tl["total"]  # 2 + 2 (0.9 s snapped) + 4 + 4 beats at 0.5 s
+        assert abs(tl["total"] - 8.0) < 0.1, tl["total"]  # 2 + 2 (0.9 s snapped) + 4 + 4 + 4 beats at 0.5 s
         out = PROJ / "preview.mp4"
         assert frames_in(out) == tl["total_frames"], (frames_in(out), tl["total_frames"])
+        mixed = tmp / "mixed.wav"
+        ff("-i", str(out), "-vn", "-ac", "1", str(mixed))
+        y, sr = sf.read(mixed)
+        assert np.sqrt(np.mean(y[int(6.2 * sr):int(6.9 * sr)] ** 2)) > 0.01, "voice missing from the preview mix"
 
         # reference analysis on our own beat-synced preview: cuts are known and all sit on beats
         st = analyze_reference.main(out, NAME)
@@ -105,6 +131,10 @@ def main():
             for c, x in zip(tl["clips"], v1):
                 assert (x["startFrame"], x["durationFrames"]) == (pos, c["frames"]), (x["startFrame"], pos, x["durationFrames"], c["frames"])
                 pos += c["frames"]
+            a2 = seq["audio"][1]["items"]  # the talk clip's own audio, with the music ducked under it
+            assert [(x["name"], x["startFrame"]) for x in a2] == [("talk.mp4", v1[-1]["startFrame"])], a2
+            level = next(e for e in seq["audio"][0]["items"][0]["effects"] if e["effect"] == "volume")["params"]["level"]
+            assert level["keyframes"] >= 2, level
             r = review.main(NAME)  # fresh build: nothing labelled, no user edits
             assert r["labels"] == [] and r["user_edits"] == [], r
             Path(r["backup"]).unlink()
