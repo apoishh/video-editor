@@ -34,8 +34,8 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 ### Task 3: Footage analysis
 **Description:** `tools/analyze_footage.py <folder> <project>`: ffprobe each clip (duration, fps, resolution, rotation, HDR flag), split it into shots with PySceneDetect, score each shot (motion, brightness, sharpness), and save one contact-sheet image per clip so Claude can see the footage. Output goes to `projects/<name>/analysis.json` + `sheets/`.
 **Acceptance criteria:**
-- [ ] Runs on a real folder of 10+ clips without errors; skips non-video files
-- [ ] Every shot has in/out seconds, scores and a thumbnail
+- [ ] Runs on a real folder of 10+ clips without errors; skips non-video files *(verified on generated clips + junk file; real folder at Checkpoint B)*
+- [x] Every shot has in/out seconds and scores; every clip has a time-labelled contact sheet
 **Verification:** a small assert-based self-check on a generated test clip (`ffmpeg -f lavfi testsrc`); manual look at the sheets
 **Dependencies:** 1
 **Files:** `tools/analyze_footage.py`, `tools/test_tools.py`
@@ -44,8 +44,8 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 ### Task 4: Music analysis
 **Description:** `tools/analyze_music.py <audio> <project>`: tempo, beat times, downbeats, energy curve and rough sections (intro/build/drop), using librosa. Output goes to `beats.json`.
 **Acceptance criteria:**
-- [ ] Beat times within ~50 ms on a click-track test file
-- [ ] Sections are listed with start and end times plus energy
+- [x] Beat times within ~50 ms on a click-track test file (120.19 BPM detected for 120)
+- [x] Sections are listed with start and end times plus energy
 **Verification:** self-check with a generated click track at a known BPM
 **Dependencies:** 1
 **Files:** `tools/analyze_music.py`, `tools/test_tools.py`
@@ -54,8 +54,8 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 ### Task 5: edit.json, beat snapping and the preview render
 **Description:** Define `edit.json` (clips with source/in/out, speed, transition, text; music file + offset; output 1920×1080 at 24/30 fps). `tools/preview.py <project>` snaps cuts to the nearest beat, then renders with ffmpeg: constant frame rate, scaled/cropped to 16:9, crossfades, music with fade out. Document the format in `CLAUDE.md`.
 **Acceptance criteria:**
-- [ ] A hand-written edit.json renders to a 1080p MP4 whose cuts land on beats
-- [ ] Mixed fps/resolution/vertical source clips don't break the render
+- [x] A hand-written edit.json renders to a 1080p MP4 whose cuts land on beats (frame count exact)
+- [x] Mixed fps/resolution/vertical source clips don't break the render (30 fps vertical + 720p + short source tested)
 **Verification:** self-check: rendered duration equals the planned duration ±1 frame; you watch it
 **Dependencies:** 3, 4
 **Files:** `tools/preview.py`, `CLAUDE.md`, `tools/test_tools.py`

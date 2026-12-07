@@ -15,11 +15,14 @@ There are two kinds of session:
 
 ## Edit session workflow
 1. **Set up:** create `projects/<name>/`. Save the user's brief (footage path, song, length, vibe, must-include, avoid, reference) as `brief.md`.
-2. **Analyze the footage:** `tools/analyze_footage.py` *(Task 3: not built yet)*. Look at the contact sheets yourself, and note the hero shots, the junk (shaky, blurry, lens cap) and the story beats.
-3. **Analyze the music:** `tools/analyze_music.py` *(Task 4)*. Know the BPM, the downbeats and where the build and drop are.
-4. **Reference, if given:** `tools/analyze_reference.py` *(Task 8)*. Write `style.md` and show the user the style notes before cutting.
-5. **Write `edit.json`:** pick the shots and order them as a story (establish → journey → peak → resolve). Cut on downbeats; on high energy, cut every beat or every 2 beats. Open with the strongest hook in the first 2 s, and land the peak shot on the drop.
-6. **Preview:** `tools/preview.py` *(Task 5)* renders an MP4. Tell the user its path and ask for notes.
+2. **Analyze the footage:** `.venv\Scripts\python.exe tools\analyze_footage.py <folder> <name>` writes `analysis.json` (per clip: duration, fps, size, `hdr`, `vfr`, `has_audio`; per shot: in/out, brightness, sharpness, motion) and `sheets/<clip>.jpg`, with a time label on every tile. **Read the contact sheets yourself.** Note the hero shots, the junk (shaky, blurry, lens cap) and the story beats. Sharpness and motion are only hints; your eyes decide.
+3. **Analyze the music:** `tools\analyze_music.py <audio> <name>` writes `beats.json`: tempo, `beats`, `downbeats` (assumes 4/4), `energy_per_second`, and `sections` with energy. Find the build and the drop from the section energy.
+4. **Reference, if given:** `tools/analyze_reference.py` *(Task 8: not built yet)*. Write `style.md` and show the user the style notes before cutting.
+5. **Write `projects/<name>/edit.json`:** the format is in the docstring at the top of `tools/preview.py`. Pick the shots and order them as a story (establish → journey → peak → resolve). Use `"beats": n` lengths; set `music.start` to a downbeat so cuts sit on the bar. On high energy, cut every 1–2 beats. Open with the strongest hook in the first 2 s, and land the peak shot on the drop. Take each `in` from inside a shot's in/out so the clip doesn't cross a scene cut.
+6. **Preview:** `tools\preview.py <name>` writes `timeline.json` (frame-exact cuts, also used for FilmCraft) and `preview.mp4`. Use `--plan-only` to check the timing without rendering. Tell the user the path and ask for notes. Vertical clips get center-cropped to fill 16:9, so avoid them unless the subject is centered.
+7. **FilmCraft:** build the timeline from `timeline.json` over MCP *(Task 6)*, save it to `projects/<name>/<name>.fcproj` and tell the user it's ready to tweak.
+
+Self-check after changing any tool: `.venv\Scripts\python.exe tools\test_tools.py` must print `SELFTEST OK`.
 7. **FilmCraft:** build the timeline from `edit.json` over MCP *(Task 6)*, save it to `projects/<name>/<name>.fcproj` and tell the user it's ready to tweak.
 
 Until a tool exists, do that step by hand with ffmpeg/ffprobe and say so.

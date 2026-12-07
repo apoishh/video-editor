@@ -1,0 +1,122 @@
+"""Resolve edit.json against the beat grid and render a 16:9 preview MP4 with ffmpeg.
+
+usage: preview.py <project_name> [--plan-only]
+reads  projects/<name>/edit.json (+ beats.json if music is set)
+writes projects/<name>/timeline.json (resolved, frame-exact cuts) and projects/<name>/preview.mp4
+
+edit.json:
+{
+  "fps": 24, "width": 1920, "height": 1080,          # optional, these are the defaults
+  "music": {"path": "C:/song.mp3", "start": 12.0},   # optional; start = offset into the song
+  "fade_out": 1.5,                                    # seconds of video+audio fade at the end
+  "clips": [
+    {"src": "C:/footage/a.mp4", "in": 4.0, "beats": 2},           # length in beats (needs music)
+    {"src": "C:/footage/b.mp4", "in": 0.5, "dur": 1.8, "speed": 0.5, "transition": "dip"}
+  ]
+}
+"dur" cuts are snapped to the nearest beat unless "snap": false is set on the clip.
+"speed" < 1 is slow motion; source used = timeline length * speed.
+"""
+import json, shutil, subprocess, sys, tempfile
+from bisect import bisect_left
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HDR_TO_709 = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
+
+
+def nearest(beats, t):
+    i = bisect_left(beats, t)
+    cands = [b for b in beats[max(0, i - 1):i + 1]]
+    return min(cands, key=lambda b: abs(b - t)) if cands else t
+
+
+def resolve(edit, beats_doc=None):
+    """Turn edit clips into frame-exact timeline entries. Pure function (tested)."""
+    fps = edit.get("fps", 24)
+    start = edit.get("music", {}).get("start", 0.0)
+    beats = [b - start for b in (beats_doc or {}).get("beats", []) if b >= start]
+    beat_len = 60 / beats_doc["tempo"] if beats_doc else None
+    t, frame_pos, out = 0.0, 0, []
+    for c in edit["clips"]:
+        if "beats" in c:
+            if not beats:
+                raise ValueError(f"clip {c['src']} uses 'beats' but there is no beats.json/music")
+            i = beats.index(nearest(beats, t))
+            j = i + c["beats"]
+            end = beats[j] if j < len(beats) else t + c["beats"] * beat_len  # past the last beat: use tempo
+        else:
+            end = t + c["dur"]
+            if beats and c.get("snap", True):
+                end = nearest(beats, end)
+        end_frame = round(end * fps)
+        frames = end_frame - frame_pos
+        if frames < 1:
+            raise ValueError(f"clip {c['src']} resolves to {frames} frames; make it longer")
+        speed = c.get("speed", 1.0)
+        out.append({"src": c["src"], "in": c.get("in", 0.0), "out": round(c.get("in", 0.0) + frames / fps * speed, 3),
+                    "start": round(frame_pos / fps, 4), "frames": frames, "speed": speed,
+                    "transition": c.get("transition", "cut")})
+        frame_pos = end_frame
+        t = end_frame / fps
+    return {"fps": fps, "total_frames": frame_pos, "total": round(frame_pos / fps, 4), "clips": out}
+
+
+def is_hdr(src):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
+                        "-of", "csv=p=0", src], capture_output=True, text=True)
+    return r.stdout.strip() in ("smpte2084", "arib-std-b67")
+
+
+def render(edit, tl, dest):
+    fps, w, h = tl["fps"], edit.get("width", 1920), edit.get("height", 1080)
+    fade_out = edit.get("fade_out", 1.0)
+    tmp = Path(tempfile.mkdtemp(prefix="montage-"))  # segments live outside OneDrive
+    try:
+        listing = []
+        for i, c in enumerate(tl["clips"]):
+            vf = [HDR_TO_709] if is_hdr(c["src"]) else []
+            vf += [f"setpts=(PTS-STARTPTS)/{c['speed']}", f"fps={fps}",
+                   f"scale={w}:{h}:force_original_aspect_ratio=increase", f"crop={w}:{h}", "setsar=1",
+                   "tpad=stop_mode=clone:stop_duration=5"]  # pads if the source runs short, keeps cuts exact
+            if c["transition"] == "dip" or i == 0:
+                vf.append(f"fade=t=in:st=0:d={min(0.3, c['frames'] / fps / 2)}")
+            if i == len(tl["clips"]) - 1 and fade_out:
+                d = min(fade_out, c["frames"] / fps)
+                vf.append(f"fade=t=out:st={c['frames'] / fps - d}:d={d}")
+            seg = tmp / f"{i:04d}.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(c["in"]), "-i", c["src"], "-vf", ",".join(vf),
+                            "-frames:v", str(c["frames"]), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                            "-pix_fmt", "yuv420p", "-r", str(fps), str(seg)], check=True)
+            listing.append(f"file '{seg.as_posix()}'")
+            print(f"  seg {i + 1}/{len(tl['clips'])}")
+        (tmp / "list.txt").write_text("\n".join(listing))
+        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt")]
+        music = edit.get("music")
+        if music:
+            cmd += ["-ss", str(music.get("start", 0)), "-i", music["path"], "-map", "0:v", "-map", "1:a",
+                    "-af", f"afade=t=out:st={max(0, tl['total'] - fade_out)}:d={fade_out}", "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-c:v", "copy", "-t", str(tl["total"]), str(dest)]
+        subprocess.run(cmd, check=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main(name, plan_only=False):
+    proj = ROOT / "projects" / name
+    edit = json.loads((proj / "edit.json").read_text())
+    beats_path = proj / "beats.json"
+    beats_doc = json.loads(beats_path.read_text()) if edit.get("music") and beats_path.exists() else None
+    tl = resolve(edit, beats_doc)
+    (proj / "timeline.json").write_text(json.dumps(tl, indent=1))
+    print(f"{len(tl['clips'])} clips, {tl['total']}s ({tl['total_frames']} frames) -> {proj / 'timeline.json'}")
+    if not plan_only:
+        render(edit, tl, proj / "preview.mp4")
+        print(f"preview -> {proj / 'preview.mp4'}")
+    return tl
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1], "--plan-only" in sys.argv)

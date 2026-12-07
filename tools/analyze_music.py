@@ -1,0 +1,76 @@
+"""Analyze a song: tempo, beats, downbeats, energy curve, rough sections.
+
+usage: analyze_music.py <audio_file> <project_name>
+writes projects/<name>/beats.json
+"""
+import json, sys
+from pathlib import Path
+
+import librosa
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+SR = 22050
+HOP = 128  # ~6 ms beat resolution
+
+
+def main(audio, name):
+    audio = Path(audio).resolve()
+    y, sr = librosa.load(str(audio), sr=SR, mono=True)
+    duration = len(y) / sr
+    onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP)
+    tempo, track = librosa.beat.beat_track(onset_envelope=onset, sr=sr, hop_length=HOP)
+    # the tracker's beat period is quantized to whole frames, so beats drift over a song;
+    # pull each beat onto the strongest onset within +-60 ms, then take tempo from the real spacing
+    win = int(0.06 * sr / HOP)
+    track = np.array([lo + int(np.argmax(onset[lo:f + win + 1])) for f in track for lo in [max(0, f - win)]], dtype=int)
+    beats = librosa.frames_to_time(track, sr=sr, hop_length=HOP)
+    if len(beats) > 4:
+        tempo = 60 / float(np.median(np.diff(beats)))
+    beat_frames = librosa.time_to_frames(beats, sr=sr)  # default hop, for the feature matrices below
+
+    # shortcut: assumes 4/4; downbeat = the beat phase with the strongest onsets. Upgrade to madmom if 3/4 songs matter.
+    strength = onset[track] if len(track) else np.array([])
+    phase = int(np.argmax([strength[p::4].mean() if len(strength[p::4]) else 0 for p in range(4)])) if len(strength) else 0
+    downbeats = beats[phase::4]
+
+    # energy per second, normalized 0..1
+    rms = librosa.feature.rms(y=y)[0]
+    rms_t = librosa.frames_to_time(np.arange(len(rms)), sr=sr)
+    secs = np.arange(int(np.ceil(duration)))
+    energy = np.array([rms[(rms_t >= s) & (rms_t < s + 1)].mean() if np.any((rms_t >= s) & (rms_t < s + 1)) else 0 for s in secs])
+    energy = energy / energy.max() if energy.max() > 0 else energy
+
+    # sections: cluster beat-synced timbre+harmony features
+    sections = []
+    if len(beat_frames) >= 16:
+        feat = np.vstack([librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13), librosa.feature.chroma_cqt(y=y, sr=sr)])
+        sync = librosa.util.sync(feat, beat_frames)
+        k = int(np.clip(duration // 20, 3, 8))
+        bounds_b = librosa.segment.agglomerative(sync, k)
+        bound_t = [0.0] + [float(beats[b]) for b in bounds_b if 0 < b < len(beats)] + [duration]
+        bound_t = sorted(set(round(t, 3) for t in bound_t))
+        for s, e in zip(bound_t, bound_t[1:]):
+            seg = energy[int(s):max(int(s) + 1, int(e))]
+            sections.append({"start": s, "end": e, "energy": round(float(seg.mean()), 3)})
+
+    result = {
+        "audio": str(audio),
+        "duration": round(duration, 3),
+        "tempo": round(float(np.atleast_1d(tempo)[0]), 2),
+        "beats": [round(float(b), 3) for b in beats],
+        "downbeats": [round(float(b), 3) for b in downbeats],
+        "energy_per_second": [round(float(e), 3) for e in energy],
+        "sections": sections,
+    }
+    out = ROOT / "projects" / name
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "beats.json").write_text(json.dumps(result, indent=1))
+    print(f"{result['tempo']} BPM, {len(beats)} beats, {len(sections)} sections -> {out / 'beats.json'}")
+    return result
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(sys.argv[1], sys.argv[2])
