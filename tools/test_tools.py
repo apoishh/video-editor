@@ -95,7 +95,7 @@ def main():
             {"src": str(foot / "vertical.mov"), "in": 0.0, "beats": 4, "speed": 0.5, "transition": "dip"},
             {"src": str(foot / "scenes.mp4"), "in": 9.5, "beats": 4},  # only 0.5 s of source left: must pad
             {"src": str(foot / "talk.mp4"), "in": 1.0, "beats": 4, "audio": True},  # vlog: keeps its voice
-        ]}
+        ], "titles": [{"text": "TEST", "at": 1.1, "dur": 1.0}]}  # snaps to the beat at 1.0 s, over the solid red shot
         (PROJ / "edit.json").write_text(json.dumps(edit))
 
         # ducking envelope on a steady tone: -12 dB inside the region, untouched well outside it
@@ -114,6 +114,14 @@ def main():
         assert abs(tl["total"] - 8.0) < 0.1, tl["total"]  # 2 + 2 (0.9 s snapped) + 4 + 4 + 4 beats at 0.5 s
         out = PROJ / "preview.mp4"
         assert frames_in(out) == tl["total_frames"], (frames_in(out), tl["total_frames"])
+        assert [(x["start_frame"], x["frames"]) for x in tl["titles"]] == [(24, 24)], tl["titles"]
+
+        def white(t):  # share of near-white pixels in the frame's centre (the red shot has none)
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1",
+                                  "-vf", "crop=800:300", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                 capture_output=True, check=True).stdout
+            return float((np.frombuffer(raw, np.uint8).reshape(-1, 3).min(axis=1) > 200).mean())
+        assert white(1.5) > 0.05 and white(1.02) < white(1.5) / 2, (white(1.5), white(1.02))  # title, faded in
         mixed = tmp / "mixed.wav"
         ff("-i", str(out), "-vn", "-ac", "1", str(mixed))
         y, sr = sf.read(mixed)
@@ -145,6 +153,8 @@ def main():
             assert [(x["name"], x["startFrame"]) for x in a2] == [("talk.mp4", v1[-1]["startFrame"])], a2
             level = next(e for e in seq["audio"][0]["items"][0]["effects"] if e["effect"] == "volume")["params"]["level"]
             assert level["keyframes"] >= 2, level
+            v4 = seq["video"][3]["items"]  # title card above the grade
+            assert [(x["name"], x["startFrame"], x["durationFrames"]) for x in v4] == [("TEST", 24, 24)], v4
             r = review.main(NAME)  # fresh build: nothing labelled, no user edits
             assert r["labels"] == [] and r["user_edits"] == [], r
             Path(r["backup"]).unlink()

@@ -3,7 +3,7 @@
 usage: review.py <project_name>
 - backs up projects/<name>/<name>.fcproj to <name>.backup-<time>.fcproj
 - lists every label the user set (Rose = replace, Yellow = maybe, ...): any label that differs from built_seq.json
-- reports the user's own edits vs. built_seq.json (cut timing, grade, V3 alternatives removed)
+- reports the user's own edits vs. built_seq.json (cut timing, grade, V3 alternatives removed, V4 titles)
 - warns if FilmCraft holds newer unsaved changes (its recovery snapshot is newer than the saved file)
 Labels I set myself (Green, the Iris default, Lavender/Caribbean on the grade layer and music) are not listed.
 """
@@ -60,6 +60,12 @@ def main(name):
         s3 = {x["name"] for x in seq["video"][2]["items"]} if len(seq["video"]) > 2 else set()
         if b3 - s3:
             report["user_edits"].append(f"V3 alternatives removed by the user (keep the original): {sorted(b3 - s3)}")
+
+        def titles(s):  # text, timing and styling of the V4 title cards
+            return [(x["name"], x["startFrame"], x["durationFrames"], json.dumps(x["effects"], sort_keys=True))
+                    for x in (s["video"][3]["items"] if len(s["video"]) > 3 else [])]
+        if titles(seq) != titles(built):
+            report["user_edits"].append("V4 titles changed (text/timing/style): rebuilding would undo them")
     else:
         report["user_edits"].append("no built_seq.json: cannot tell user edits apart; compare by eye")
 

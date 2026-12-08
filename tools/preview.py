@@ -21,6 +21,8 @@ edit.json:
 "speed" < 1 is slow motion; source used = timeline length * speed.
 Vlog: "audio": true on a clip keeps its camera audio (optional "gain_db": 3). The music ducks by top-level
 "duck_db" (default -12) wherever someone talks in those clips, with 0.8 s ramps like FilmCraft's auto-ducking.
+Title cards: top-level "titles": [{"text": "KRABI", "at": 2.0, "dur": 2.5}] (optional "size": px, default 180;
+"at" snaps to the nearest beat unless "snap": false). Big, white, centered, 0.4 s fades; on V4 in FilmCraft.
 FilmCraft-only (ignored by the preview): "label": "green" colors the clip; "alt": {"src", "in"} puts an
 alternative shot on V3 above it (same slot) so the user can delete/disable it to fall back to the original.
 """
@@ -39,6 +41,9 @@ LOOKS = {
     # bright, punchy sport/daylight: neutral white balance, S-curve that holds bright windows, more colour
     "vivid": "curves=master='0/0 0.25/0.21 0.5/0.52 0.8/0.84 1/0.96',vibrance=intensity=0.35,eq=saturation=1.12",
 }
+# title cards: same font in the preview (drawtext) and FilmCraft (graphics.newText)
+TITLE_FONT, TITLE_STYLE, TITLE_FILE = "Segoe UI", "Black", "C:/Windows/Fonts/seguibl.ttf"
+TITLE_SIZE, TITLE_FADE = 180, 0.4  # px at 1080p, seconds of fade in/out
 HDR_TO_709 ="zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
 
 
@@ -77,7 +82,16 @@ def resolve(edit, beats_doc=None):
                     **{k: c[k] for k in ("label", "alt", "audio", "gain_db") if k in c}})
         frame_pos = end_frame
         t = end_frame / fps
-    return {"fps": fps, "total_frames": frame_pos, "total": round(frame_pos / fps, 4), "clips": out}
+    titles = []
+    for x in edit.get("titles", []):
+        at = nearest(beats, x["at"]) if beats and x.get("snap", True) else x["at"]
+        s = round(at * fps)
+        n = min(round(x.get("dur", 2.5) * fps), frame_pos - s)
+        if n < 1:
+            raise ValueError(f"title {x['text']!r} starts at {at}s, past the end ({frame_pos / fps}s)")
+        titles.append({"text": x["text"], "start": round(s / fps, 4), "start_frame": s, "frames": n,
+                       "size": x.get("size", TITLE_SIZE)})
+    return {"fps": fps, "total_frames": frame_pos, "total": round(frame_pos / fps, 4), "clips": out, "titles": titles}
 
 
 def is_hdr(src):
@@ -136,6 +150,22 @@ def duck_filter(regions, duck_db=-12, ramp=DUCK_RAMP):
     return f"volume=eval=frame:volume='pow(10,({expr})/20)'"
 
 
+def title_filter(titles, fps, tmp):
+    """drawtext chain: big centered titles with a soft shadow, faded in and out like the FilmCraft keyframes."""
+    def esc(p):  # ffmpeg filter path: forward slashes, escaped drive colon
+        return Path(p).as_posix().replace(":", "\\:")
+    out = []
+    for i, x in enumerate(titles):
+        txt = tmp / f"title{i}.txt"
+        txt.write_text(x["text"], encoding="utf8")  # textfile: no quoting trouble with apostrophes or colons
+        s, e = x["start_frame"] / fps, (x["start_frame"] + x["frames"]) / fps
+        f = min(TITLE_FADE, (e - s) / 3)
+        out.append(f"drawtext=fontfile='{esc(TITLE_FILE)}':textfile='{esc(txt)}':expansion=none:fontsize={x['size']}:fontcolor=white:"
+                   f"shadowcolor=black@0.45:shadowx=4:shadowy=4:x=(w-text_w)/2:y=(h-text_h)/2:"
+                   f"enable='between(t,{s},{e})':alpha='clip(min((t-{s})/{f},({e}-t)/{f}),0,1)'")
+    return ",".join(out)
+
+
 def render(edit, tl, dest, with_music=True):
     fps, w, h = tl["fps"], edit.get("width", 1920), edit.get("height", 1080)
     fade_out = edit.get("fade_out", 1.0)
@@ -182,7 +212,12 @@ def render(edit, tl, dest, with_music=True):
             mixer = f"amix=inputs={len(mix)}:normalize=0:duration=longest," if len(mix) > 1 else ""
             chains.append(f"{''.join(mix)}{mixer}{fade},apad[a]")
             cmd += ["-filter_complex", ";".join(chains), "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-c:v", "copy", "-t", str(tl["total"]), str(dest)]
+        if tl.get("titles"):
+            cmd += ["-vf", title_filter(tl["titles"], tl["fps"], tmp), "-c:v", "libx264", "-preset", "veryfast",
+                    "-crf", "20", "-pix_fmt", "yuv420p"]
+        else:
+            cmd += ["-c:v", "copy"]
+        cmd += ["-t", str(tl["total"]), str(dest)]
         subprocess.run(cmd, check=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

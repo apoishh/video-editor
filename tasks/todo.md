@@ -80,7 +80,8 @@ See `tasks/plan.md` for the decisions and risks behind these tasks.
 **Description:** Add a look preset (Lumetri curve/LUT), speed ramps on high-motion shots, a few transitions (dip, whip, crossfade), an optional title card or letterbox, and audio fades — applied in FilmCraft and mirrored in the preview where feasible.
 **Acceptance criteria:**
 - [x] `look` (golden → Golden Dusk + vignette), `transition` (dip), fades, labels, V3 `alt` show up in FilmCraft
-- [ ] `speed` in FilmCraft (only matters for 50/100 fps footage) and `title` cards: not built
+- [x] `titles`: big centered text cards with fades, drawtext in the preview, editable text on V4 in FilmCraft
+- [ ] `speed` in FilmCraft (only matters for 50/100 fps footage): not built
 **Verification:** before/after screenshots; you approve the look
 **Dependencies:** 6
 **Files:** `CLAUDE.md`, `tools/preview.py`

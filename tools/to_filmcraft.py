@@ -8,9 +8,13 @@ writes projects/<name>/<name>.fcproj   (open it in FilmCraft to tweak and export
 
 Layout: V1 = footage, V2 = one adjustment layer with the grade, V3 = "alt" alternatives, A1 = music,
 A2 = camera audio of "audio": true clips (vlog), typed Dialogue; the music is auto-ducked under it.
+V4 = title cards ("titles"): editable text layers with opacity fades, above the grade.
 """
 import base64, json, subprocess, sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from preview import TITLE_FADE, TITLE_FONT, TITLE_STYLE  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FILMCRAFT_CLI = r"C:\Program Files\FilmCraft\filmcraft-cli.exe"
@@ -168,6 +172,24 @@ def main(name, frame_times=()):
                     fc.run("effects.setParam", {"clip": target, "effect": "lumetri", "param": k, "value": v})
         elif look:
             print(f"  note: look '{look}' has no FilmCraft preset mapping; grade it in FilmCraft")
+
+        if tl.get("titles"):  # V4, above the grade and the alternatives, so titles stay pure white
+            have = len(json.loads(fc.tool("sequence_inspect")[0]["text"])["video"])
+            if have < 4:
+                fc.run("sequence.addTracks", {"video": 4 - have})
+            for x in tl["titles"]:
+                g = fc.run("graphics.newText", {"text": x["text"], "size": x["size"], "font": TITLE_FONT,
+                                                "fontStyle": TITLE_STYLE, "seconds": x["frames"] / fps,
+                                                "track": 3, "time": int(x["start_frame"] * tpf)})["clip"]
+                fc.run("graphics.set", {"clip": g, "layer": 0, "props": {"align": "center", "fill_color": "#ffffff",
+                                                                          "shadow": True}})
+                for a in ("hcenter", "vcenter"):
+                    fc.run("graphics.align", {"clip": g, "layers": [0], "align": a})
+                s, e = x["start_frame"], x["start_frame"] + x["frames"] - 1
+                f = min(round(TITLE_FADE * fps), x["frames"] // 3)
+                for fr, op in ((s, 0), (s + f, 100), (e - f, 100), (e, 0)):
+                    fc.run("graphics.set", {"clip": g, "layer": 0, "props": {"opacity": op},
+                                            "time": int(fr * tpf), "keyframe": True})
 
         for t in frame_times:
             for part in fc.tool("render_preview", {"seconds": t}):

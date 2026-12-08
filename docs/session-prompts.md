@@ -16,6 +16,7 @@ Length: <30s | 45s | 60s | match song section "chorus">
 Vibe: <e.g. epic & slow, upbeat & punchy, calm golden-hour>
 Must include: <clips/moments you want, e.g. "summit shot GX010234", "the waterfall">
 Avoid: <e.g. shaky clips, clips with people's faces, anything from day 2>
+Title: <optional big title card, e.g. "ICELAND" on the opener, "DAY 3" on the drop>
 Build it in FilmCraft, show me a preview MP4 first.
 ```
 
