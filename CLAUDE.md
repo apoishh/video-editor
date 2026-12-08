@@ -39,7 +39,7 @@ Self-check after changing any tool: `.venv\Scripts\python.exe tools\test_tools.p
 - **Order:** shooting order (camera file numbers), so places and color looks stay grouped, fitted to the song's sections. A scenic shot to end on, even if it's out of order.
 - 1920×1080 at the **source frame rate** (the user's A6700 shoots 25 fps; converting 25 → 24 judders). Rec.709.
 - Only use `speed` < 1 on high-frame-rate clips (50/100 fps). On 25 fps footage it stutters.
-- Grade: `"look": "golden"` (see `LOOKS` in `tools/preview.py`). It's tuned so overcast skies don't go olive-green.
+- Grade: `"look": "golden"` (see `LOOKS` in `tools/preview.py`). It's tuned so overcast skies don't go olive-green. For sport, daylight or a "fun" vibe use `"vivid"` (neutral white balance, punchy contrast and colour; FilmCraft "Boost Vibrance" + contrast). In vlogs, check voice levels: add `"gain_db"` so talking sits a few dB above the music.
 - On big folders, analysis runs at about 1 min per 1 min of 4K footage. Run it in the background.
 - Shot length: 1–2 beats on high energy, 2–4 beats on calm parts. Never use a shot's shaky start or end.
 - Transitions are mostly hard cuts; use a dip or crossfade only at section changes.

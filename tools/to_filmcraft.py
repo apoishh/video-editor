@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FILMCRAFT_CLI = r"C:\Program Files\FilmCraft\filmcraft-cli.exe"
 TPS = 254016000000  # FilmCraft ticks per second
 # edit.json "look" -> FilmCraft Lumetri preset (+ extra Lumetri params)
-LOOKS = {"golden": ("Golden Dusk", {"vignette_on": True, "vignette_amount": -1.0})}
+LOOKS = {"golden": ("Golden Dusk", {"vignette_on": True, "vignette_amount": -1.0}),
+         "vivid": ("Boost Vibrance", {"contrast": 20.0, "saturation": 112.0, "highlights": -15.0})}
 
 
 class FilmCraft:

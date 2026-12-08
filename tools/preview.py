@@ -34,6 +34,8 @@ LOOKS = {
     "golden": "colortemperature=temperature=4600:mix=0.7,"
               "curves=master='0/0.02 0.25/0.2 0.5/0.5 0.75/0.81 1/0.97',"
               "colorbalance=rh=0.04:bh=-0.05:gm=-0.015,eq=saturation=1.18,vignette=angle=PI/6",
+    # bright, punchy sport/daylight: neutral white balance, S-curve that holds bright windows, more colour
+    "vivid": "curves=master='0/0 0.25/0.21 0.5/0.52 0.8/0.84 1/0.96',vibrance=intensity=0.35,eq=saturation=1.12",
 }
 HDR_TO_709 ="zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
 
