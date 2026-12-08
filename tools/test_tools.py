@@ -118,6 +118,12 @@ def main():
         ff("-i", str(out), "-vn", "-ac", "1", str(mixed))
         y, sr = sf.read(mixed)
         assert np.sqrt(np.mean(y[int(6.2 * sr):int(6.9 * sr)] ** 2)) > 0.01, "voice missing from the preview mix"
+        # Instagram/TikTok version: same cut, voices only, silent (not missing) where the music was
+        preview.main(NAME, no_music=True)
+        ff("-i", str(PROJ / "preview-nomusic.mp4"), "-vn", "-ac", "1", str(mixed))
+        y, sr = sf.read(mixed)
+        assert abs(len(y) / sr - tl["total"]) < 0.1, len(y) / sr
+        assert np.abs(y[: int(5.5 * sr)]).max() < 1e-3 and np.sqrt(np.mean(y[int(6.2 * sr):int(6.9 * sr)] ** 2)) > 0.01
 
         # reference analysis on our own beat-synced preview: cuts are known and all sit on beats
         st = analyze_reference.main(out, NAME)

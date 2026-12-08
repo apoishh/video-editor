@@ -1,8 +1,10 @@
 """Resolve edit.json against the beat grid and render a 16:9 preview MP4 with ffmpeg.
 
-usage: preview.py <project_name> [--plan-only]
+usage: preview.py <project_name> [--plan-only] [--no-music]
 reads  projects/<name>/edit.json (+ beats.json if music is set)
 writes projects/<name>/timeline.json (resolved, frame-exact cuts) and projects/<name>/preview.mp4
+--no-music writes preview-nomusic.mp4 instead: same cut, only the kept camera voices (add music in the
+Instagram/TikTok app from its licensed library)
 
 edit.json:
 {
@@ -134,7 +136,7 @@ def duck_filter(regions, duck_db=-12, ramp=DUCK_RAMP):
     return f"volume=eval=frame:volume='pow(10,({expr})/20)'"
 
 
-def render(edit, tl, dest):
+def render(edit, tl, dest, with_music=True):
     fps, w, h = tl["fps"], edit.get("width", 1920), edit.get("height", 1080)
     fade_out = edit.get("fade_out", 1.0)
     tmp = Path(tempfile.mkdtemp(prefix="montage-"))  # segments live outside OneDrive
@@ -160,7 +162,7 @@ def render(edit, tl, dest):
             print(f"  seg {i + 1}/{len(tl['clips'])}")
         (tmp / "list.txt").write_text("\n".join(listing))
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt")]
-        music = edit.get("music")
+        music = edit.get("music") if with_music else None
         voices = [c for c in voice_clips(tl) if has_audio(c["src"])]
         chains, mix = [], []
         if music:
@@ -172,11 +174,13 @@ def render(edit, tl, dest):
             k, d = len(mix) + 1, c["frames"] / fps
             cmd += ["-ss", str(c["in"]), "-t", str(d), "-i", c["src"]]
             chains.append(f"[{k}:a]aresample=48000,volume={c.get('gain_db', 0)}dB,afade=t=in:d=0.03,"
-                          f"afade=t=out:st={max(0, d - 0.03)}:d=0.03,adelay={round(c['start'] * 1000)}:all=1[v{k}]")
+                          f"afade=t=out:st={max(0, d - 0.03)}:d=0.03,adelay={round(c['start'] * 1000)}:all=1,aresample=48000:async=1:first_pts=0[v{k}]")  # async: the delay becomes real silence, not a timestamp gap
             mix.append(f"[v{k}]")
         if mix:
             fade = f"afade=t=out:st={max(0, tl['total'] - fade_out)}:d={fade_out}" if fade_out else "anull"
-            chains.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=longest,{fade}[a]")
+            # amix with a single input cuts the stream short, so only mix when there are several; apad: silence to the end, cut by -t
+            mixer = f"amix=inputs={len(mix)}:normalize=0:duration=longest," if len(mix) > 1 else ""
+            chains.append(f"{''.join(mix)}{mixer}{fade},apad[a]")
             cmd += ["-filter_complex", ";".join(chains), "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
         cmd += ["-c:v", "copy", "-t", str(tl["total"]), str(dest)]
         subprocess.run(cmd, check=True)
@@ -184,7 +188,7 @@ def render(edit, tl, dest):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def main(name, plan_only=False):
+def main(name, plan_only=False, no_music=False):
     proj = ROOT / "projects" / name
     edit = json.loads((proj / "edit.json").read_text())
     beats_path = proj / "beats.json"
@@ -193,12 +197,13 @@ def main(name, plan_only=False):
     (proj / "timeline.json").write_text(json.dumps(tl, indent=1))
     print(f"{len(tl['clips'])} clips, {tl['total']}s ({tl['total_frames']} frames) -> {proj / 'timeline.json'}")
     if not plan_only:
-        render(edit, tl, proj / "preview.mp4")
-        print(f"preview -> {proj / 'preview.mp4'}")
+        dest = proj / ("preview-nomusic.mp4" if no_music else "preview.mp4")
+        render(edit, tl, dest, with_music=not no_music)
+        print(f"preview -> {dest}")
     return tl
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    main(sys.argv[1], "--plan-only" in sys.argv)
+    main(sys.argv[1], "--plan-only" in sys.argv, "--no-music" in sys.argv)
