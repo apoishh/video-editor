@@ -79,7 +79,7 @@ Update FilmCraft and re-render the preview.
 
 ## What Claude confirms with you first
 
-After scanning your footage, Claude shows its specs (e.g. "108 clips, 3840×2160 4K @ 25 fps, H.264 8-bit, SDR") and proposes the edit settings (size, fps, platform). Nothing gets cut until you say yes. At the end you get the export preset to use per platform: see [export-settings.md](export-settings.md).
+After scanning your footage, Claude shows its specs (e.g. "108 clips, 3840×2160 4K @ 25 fps, H.264 8-bit, SDR") and proposes the edit settings (size, fps, platform). It also tells you whether the song is copyrighted and what that means for posting on each platform. Nothing gets cut until you say yes. At the end you get the export preset to use per platform: see [export-settings.md](export-settings.md).
 
 ## Tips for better results
 - **Name standout clips** or put them in a `favorites` subfolder. Claude will prioritize them.

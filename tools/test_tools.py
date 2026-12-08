@@ -78,6 +78,10 @@ def main():
             y[n:n + 400] += amp * np.sin(2 * np.pi * 1000 * np.arange(400) / sr) * np.exp(-np.arange(400) / 80)
         song = tmp / "click.wav"; sf.write(song, y, sr)
 
+        src = analyze_music.source_info({"title": "Song", "description": "Provided to YouTube by Label\n\nSong · Artist\n℗ 2020 Label\nhttps://x"})
+        assert src["rights_lines"] == ["Provided to YouTube by Label", "℗ 2020 Label"], src
+        assert "rights_lines" not in analyze_music.source_info({"title": "Free beat", "description": "no rights info"})
+
         m = analyze_music.main(song, NAME)
         assert abs(m["tempo"] - bpm) < 2, m["tempo"]
         errs = [min(abs(b - t) for t in truth) for b in m["beats"]]

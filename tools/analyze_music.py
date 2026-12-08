@@ -23,14 +23,32 @@ def download_audio(url, dest_dir):
             "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}]}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        return Path(ydl.prepare_filename(info)).with_suffix(".mp3")
+        return Path(ydl.prepare_filename(info)).with_suffix(".mp3"), source_info(info)
+
+
+def source_info(info):
+    """What the link says about who owns the song, for the copyright check shown with the settings confirmation.
+    "Provided to YouTube by <label>", a (C)/(P) line or a Vevo link in the description means a label release.
+    No such line proves nothing: most songs are copyrighted unless they say they are free to use."""
+    desc = info.get("description") or ""
+    marks = ("provided to youtube by", "licensed to youtube by", "(c)", "©", "(p)", "℗", "vevo.ly", "creative commons")
+    provided = [l.strip() for l in desc.splitlines() if any(m in l.lower() for m in marks)][:4] or None
+    return {k: v for k, v in {"url": info.get("webpage_url"), "title": info.get("title"), "artist": info.get("artist"),
+                              "track": info.get("track"), "album": info.get("album"), "uploader": info.get("uploader"),
+                              "license": info.get("license"), "rights_lines": provided,
+                              "description": desc[:400]}.items() if v}
 
 
 def main(audio, name):
+    source = None
     if str(audio).startswith(("http://", "https://")):
-        audio = download_audio(audio, ROOT / "projects" / name / "music")
+        audio, source = download_audio(audio, ROOT / "projects" / name / "music")
         print(f"downloaded -> {audio}")
     result = analyze(audio)
+    if source:
+        result["source"] = source
+        print("MUSIC RIGHTS (tell the user with the settings confirmation): "
+              + json.dumps({k: v for k, v in source.items() if k != "description"}, ensure_ascii=False))
     out = ROOT / "projects" / name
     out.mkdir(parents=True, exist_ok=True)
     (out / "beats.json").write_text(json.dumps(result, indent=1))
